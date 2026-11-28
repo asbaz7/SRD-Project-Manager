@@ -526,8 +526,7 @@ dash.calc('task_status', {
       // shown only to people who can edit (see .gx.can-edit in the styles)
       const acts = el('div', 'dacts');
       const at = el('button', 'addhere primary', '+ Add task'); at.type = 'button'; at.dataset.add = 'task'; at.dataset.island = island;
-      const ao = el('button', 'addhere', '+ Power interruption'); ao.type = 'button'; ao.dataset.add = 'outage'; ao.dataset.island = island;
-      acts.append(at, ao, cb); top.append(tl, acts); return top;
+      acts.append(at, cb); top.append(tl, acts); return top;
     }
     top.append(tl, cb); return top;
   };
@@ -599,7 +598,6 @@ dash.calc('task_status', {
       const tbl = el('div', 'atbl' + (isUnits ? ' units' : ''));
       const hd = el('div', 'at-h');
       hd.append(el('span', '', isUnits ? 'Unit' : 'Atoll'), el('span', 'c k-prog', 'Ongoing'), el('span', 'c k-hold', 'On hold'), el('span', 'c k-over', 'Overdue'));
-      if (!isUnits) hd.append(el('span', 'c', 'Power'));
       tbl.appendChild(hd);
       const num = (v, cls) => { const s = el('span', 'c n ' + cls + (v ? '' : ' zero'), v ? String(v) : '–'); return s; };
       const body = el('div', 'at-body');
@@ -611,13 +609,6 @@ dash.calc('task_status', {
         if (!isUnits) nm.append(el('span', 'code', r.key === 'Office' ? 'HQ' : r.sub));
         nm.append(el('b', '', r.name));
         b.append(nm, num(r.prog, 'k-prog'), num(r.hold, 'k-hold'), num(r.over, 'k-over'));
-        if (!isUnits) {
-          const p = el('span', 'c pw');
-          if (r.key === 'Office') { p.classList.add('na'); p.textContent = '–'; }
-          else if (r.off) { p.classList.add('off'); p.textContent = r.off + ' off'; }
-          else { p.classList.add('ok'); p.textContent = 'OK'; }
-          b.appendChild(p);
-        }
         b.setAttribute('data-tip', r.name + '\n' + r.prog + ' ongoing · ' + r.hold + ' on hold · ' + r.over + ' overdue' + (r.off ? '\nPower off on ' + r.off + ' island' : '') + '\nTap to open');
         b.addEventListener('click', () => go(r.unit ? { kind: 'unit', unit: r.key } : r.key === 'Office' ? { kind: 'office' } : { kind: 'atoll', atoll: r.key }));
         body.appendChild(b);
@@ -734,7 +725,6 @@ dash.calc('task_status', {
         if (!isPlan) tiles.append(tile(avg + '%', 'Average progress'));
       } else {
         tiles.append(tile(n('In progress'), 'Ongoing', 'prog'), tile(n('On hold'), 'On hold', n('On hold') ? 'hold' : ''), tile(n('Planned'), 'Planned', n('Planned') ? 'plan' : ''), tile(overdue, 'Overdue', overdue ? 'bad' : 'good'), tile(avg + '%', 'Average progress'));
-        if (view.kind === 'atoll' || view.kind === 'island') tiles.append(tile(onO.length ? onO.length : 'OK', onO.length ? 'Without power' : 'Power supply', onO.length ? 'bad' : 'good'));
       }
       parts.push(tiles);
       const placeView = view.kind === 'atoll' || view.kind === 'island';

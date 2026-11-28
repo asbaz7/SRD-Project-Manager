@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SCRD Operations Board</title>
-<meta name="description" content="Tasks, power interruptions and the atoll map for STELCO's South Central Regional Department.">
+<meta name="description" content="Tasks and the atoll map for STELCO's South Central Regional Department.">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/stelco-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -257,7 +257,7 @@
 
 /* atoll table */
 .atbl { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.at-h, .at-r, .at-t { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 3.3em) 3.6em; align-items: center; gap: .35em; }
+.at-h, .at-r, .at-t { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 3.6em); align-items: center; gap: .35em; }
 .atbl.units .at-h, .atbl.units .at-r, .atbl.units .at-t { grid-template-columns: minmax(0, 1fr) repeat(3, 3.6em); }
 .at-h { font-weight: 700; color: var(--ink2); padding: 0 .8em .45em .95em; border-bottom: 1px solid var(--line); }
 .at-h > span { font-size: .74em; }
@@ -759,13 +759,13 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
       <h1>South Central Regional Department</h1>
     </div>
     <span class="sp"></span>
-    <div class="hact"><button type="button" class="hbtn" id="fs-btn" aria-label="Full screen">Full screen</button><button type="button" class="hbtn" id="signin-btn" hidden>Sign in</button><div class="addwrap"><button type="button" class="hbtn add" id="add-btn" aria-haspopup="true" aria-expanded="false" hidden>+ Add</button><div class="addmenu" id="add-menu" hidden><button type="button" id="m-task">New task</button><button type="button" id="m-outage">New power interruption</button><button type="button" id="m-clear" class="warn" hidden>Remove sample data…</button><button type="button" id="m-signout" class="quietm">Sign out</button></div></div></div><div class="hstat"><span class="live">Live</span><span class="sample" hidden data-tip="Some tasks and interruptions are examples. An editor can remove them from the + Add menu.">Sample data</span></div>
+    <div class="hact"><button type="button" class="hbtn" id="fs-btn" aria-label="Full screen">Full screen</button><button type="button" class="hbtn" id="signin-btn" hidden>Sign in</button><div class="addwrap"><button type="button" class="hbtn add" id="add-btn" aria-haspopup="true" aria-expanded="false" hidden>+ Add</button><div class="addmenu" id="add-menu" hidden><button type="button" id="m-task">New task</button><button type="button" id="m-clear" class="warn" hidden>Remove sample data…</button><button type="button" id="m-signout" class="quietm">Sign out</button></div></div></div><div class="hstat"><span class="live">Live</span><span class="sample" hidden data-tip="Some tasks are examples. An editor can remove them from the + Add menu.">Sample data</span></div>
     <div class="hdate"><span class="dlabel">Today</span><span id="clock-date"></span></div>
     <div class="htime"><span class="dlabel">Malé time</span><span class="clk" id="clock-time"></span></div>
   </header>
 
   <div class="lcol" id="lcol">
-    <section class="glass card power" id="now" tabindex="0" role="button" aria-label="Power interruptions, open details">
+    <section class="glass card power" id="now" hidden aria-hidden="true">
       <div class="ph"><h2>Power</h2><span class="aux">Details ›</span></div>
       <div class="pstate" id="pw-state" data-source="outage_list"></div>
       <div class="evs" id="ev-list" data-source="outage_list"></div>
@@ -809,7 +809,6 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
     <span style="--c: var(--t-hold)"><i></i>On hold</span>
     <span style="--c: var(--t-plan)"><i></i>Planned</span>
     <span style="--c: var(--t-over)"><i></i>Overdue</span>
-    <span><i class="ring"></i>Power off</span>
   </div>
 
   <div class="zoom glass" aria-label="Map zoom">

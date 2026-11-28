@@ -261,7 +261,7 @@
   addBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(menu.hidden); });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) toggleMenu(false); });
   document.getElementById('m-task').addEventListener('click', () => { toggleMenu(false); taskForm(null); });
-  document.getElementById('m-outage').addEventListener('click', () => { toggleMenu(false); outageForm(null); });
+  document.getElementById('m-outage')?.addEventListener('click', () => { toggleMenu(false); outageForm(null); });
   document.getElementById('m-clear').addEventListener('click', () => { toggleMenu(false); clearSample(); });
   syncSample();
 
