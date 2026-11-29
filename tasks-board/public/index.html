@@ -745,6 +745,32 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
 .addhere.primary { color: #DDE9F8; background: rgb(74 143 224 / .2); border-color: rgb(74 143 224 / .5); }
 .addhere.primary:hover { background: rgb(74 143 224 / .3); }
 .gx.can-edit .addhere { display: inline-flex; }
+/* gensets */
+.gens { cursor: pointer; transition: background .3s; }
+.gens:hover { background: rgb(255 255 255 / .06); }
+.gx.tv .lcol .gens { flex: 0 0 auto; }
+.gn-head { display: flex; align-items: baseline; gap: .5em; }
+.gn-head b { font-size: 2em; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+.gn-head span { color: var(--ink2); font-size: .9em; }
+.gn-keys { display: flex; flex-wrap: wrap; gap: .25em .9em; font-size: .8em; color: var(--ink2); }
+.gn-keys span { display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; }
+.gn-keys i { width: .55em; height: .55em; border-radius: 50%; background: var(--c); }
+.gn-keys b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.gn-list { display: flex; flex-direction: column; gap: .4em; }
+.gn-list .na-r { grid-template-columns: 5.6em minmax(0, 1fr) auto; padding: .42em .65em; }
+.na-r.gok { --c: var(--green); } .na-r.gok .na-w { color: #8FD3AE; }
+.na-r.gmaint { --c: var(--amber); } .na-r.gmaint .na-w { color: #E9C27C; }
+.na-r.gdown { --c: var(--red); } .na-r.gdown .na-w { color: #F2A2A2; }
+.na-r.goff { --c: var(--ink3); } .na-r.goff .na-w { color: var(--ink2); }
+.na-r.gfault .na-w::after { content: " · fault"; color: #F2A2A2; }
+.na-r .na-s.flt { color: #F2B3B3; }
+.gblock .na-r { cursor: default; grid-template-columns: 5.6em minmax(0, 1fr); }
+.gblock .na-x { display: none; }
+.gblock.wide { grid-column: span 2; }
+.gx.narrow .gblock.wide { grid-column: auto; }
+.gblock .na-s { white-space: normal; overflow: visible; text-overflow: clip; }
+.gx .gview .dgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21em), 1fr)); }
+.ihead .gdn { color: #FF8C8C; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -785,6 +811,14 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
         <button type="button" class="bad linkish" id="tb-over"><b data-source="summary" data-field="overdue" data-row="0">—</b> overdue ›</button>
         <span><b data-source="summary" data-field="due_week" data-row="0">—</b> due in 7 days</span>
       </div>
+    </section>
+
+    <section class="glass card gens" id="gens" tabindex="0" role="button" aria-label="Gensets on all islands, open details">
+      <div class="ph"><h2>Gensets</h2><span class="aux" id="gn-aux">—</span></div>
+      <div class="gn-head"><b id="gn-run">—</b><span id="gn-of">running</span></div>
+      <div class="tm-bar" id="gn-bar"></div>
+      <div class="gn-keys" id="gn-keys"></div>
+      <div class="gn-list" id="gn-list"></div>
     </section>
 
     <section class="glass card team" id="team" hidden aria-hidden="true">

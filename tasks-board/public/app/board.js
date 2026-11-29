@@ -214,6 +214,41 @@ dash.calc('island_tasks', {
   }),
 });
 
+dash.calc('genset_list', {
+  inputs: ['gensets'],
+  title: 'Gensets on SCRD islands',
+  description: 'Every genset from the SRD Utility Manager, with its state: running, down, maintenance, disconnected or unknown.',
+  fn: (gensets) => gensets.map((g) => {
+    const state = g.status === 'running' ? 'run' : g.status === 'down' ? 'down' : g.status === 'maintenance' ? 'maint' : g.status === 'disconnected' ? 'disc' : 'unk';
+    const clean = (s) => String(s || '').replace(/^(Condition report|Monthly update) \d{4}-\d{2}:\s*/i, '').trim();
+    return Object.assign({}, g, {
+      state, state_label: { run: 'Running', down: 'Down', maint: 'Maintenance', disc: 'Disconnected', unk: 'Unknown' }[state],
+      rated_kw: Number(g.rated_kw) || 0, operating_kw: Number(g.operating_kw) || 0,
+      fault: g.fault_level === 'major' || g.fault_level === 'minor' ? g.fault_level : '',
+      note: clean(g.fault_level && g.fault_level !== 'none' && g.fault_note ? g.fault_note : state !== 'run' ? g.status_note : ''),
+      hours: g.total_hours != null ? Number(g.total_hours) : null,
+    });
+  }),
+});
+
+dash.calc('genset_summary', {
+  inputs: ['genset_list'],
+  title: 'Genset counts',
+  description: 'How many gensets are running, down, in maintenance, disconnected or unknown; faults, overhauls due, installed and available kW.',
+  fn: (gl) => {
+    const c = (st) => gl.filter((g) => g.state === st).length;
+    const run = gl.filter((g) => g.state === 'run');
+    return [{
+      total: gl.length, run: run.length, down: c('down'), maint: c('maint'), disc: c('disc'), unk: c('unk'),
+      major: gl.filter((g) => g.fault === 'major').length, minor: gl.filter((g) => g.fault === 'minor').length,
+      overhaul: gl.filter((g) => g.needs_overhaul).length,
+      installed_kw: gl.reduce((s, g) => s + g.rated_kw, 0), available_kw: run.reduce((s, g) => s + (g.operating_kw || g.rated_kw), 0),
+      islands: new Set(gl.map((g) => g.island)).size,
+      islands_short: new Set(gl.filter((g) => g.state === 'down' || g.state === 'maint').map((g) => g.island)).size,
+    }];
+  },
+});
+
 dash.calc('atoll_summary', {
   inputs: ['island_tasks', 'board'],
   title: 'Open tasks per atoll',
@@ -326,6 +361,51 @@ dash.calc('task_status', {
   };
   const unitS = (u) => String(u || '').replace(/ Services? Unit$| Unit$/, '').replace('Administration and Support', 'Admin & Support').replace('Water and Sewage', 'Water & Sewage');
   const hm = (lbl) => String(lbl).replace(/^.*?,\s*/, '');
+  // ---------- gensets ----------
+  const G_COL = { run: '--green', down: '--red', maint: '--amber', disc: '--ink3', unk: '--violet' };
+  const G_CLS = { run: 'gok', down: 'gdown', maint: 'gmaint', disc: 'goff', unk: 'goff' };
+  const gRank = (g) => ({ down: 0, maint: 1, unk: 2, disc: 3, run: 4 })[g.state] - (g.fault === 'major' ? 0.5 : 0);
+  const kw = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + ' MW' : Math.round(n) + ' kW';
+  const fmtH = (h) => h == null ? '' : Math.round(h).toLocaleString('en-US') + ' h';
+  const gRow = (g, withIsland) => {
+    const cls = G_CLS[g.state] + (g.state === 'run' && g.fault === 'major' ? ' gfault' : '');
+    const title = (withIsland ? short(g.island) + ' · ' : '') + 'Genset ' + g.tag;
+    const bits = [g.make_model, (g.operating_kw && g.operating_kw !== g.rated_kw ? Math.round(g.operating_kw) + ' of ' : '') + Math.round(g.rated_kw) + ' kW', fmtH(g.hours), g.needs_overhaul ? 'overhaul due' : ''].filter(Boolean);
+    const d = naRow(cls, g.state_label, title, bits.join(' · '), '', null, null, 'div');
+    if (g.note) { const n = el('span', 'na-s flt', g.note); d.querySelector('.na-m').appendChild(n); }
+    d.setAttribute('data-tip', g.island + ' · genset ' + g.tag + '\n' + (g.make_model || '') + '\n' + g.state_label + (g.fault ? ', ' + g.fault + ' fault' : '') + '\nRated ' + Math.round(g.rated_kw) + ' kW' + (g.operating_kw ? ', runs at ' + Math.round(g.operating_kw) + ' kW' : '')
+      + (g.hours != null ? '\n' + fmtH(g.hours) + ' total' : '') + (g.hours_since_overhaul != null ? ', ' + fmtH(g.hours_since_overhaul) + ' since overhaul' : '') + (g.note ? '\n' + g.note : ''));
+    return d;
+  };
+  const gBar = (box, s) => {
+    box.replaceChildren();
+    for (const k of ['run', 'maint', 'down', 'disc', 'unk']) { if (!s[k]) continue; const i = el('i'); i.style.setProperty('--c', 'var(' + G_COL[k] + ')'); i.style.flex = s[k] + ' 0 0'; box.appendChild(i); }
+  };
+  const drawGensets = () => {
+    const card = document.getElementById('gens'); if (!card) return;
+    const s = dash.data('genset_summary');
+    const list = document.getElementById('gn-list');
+    if (s.status !== 'ok') { document.getElementById('gn-run').textContent = '—'; return pending(list, s); }
+    const g = s.data[0];
+    document.getElementById('gn-aux').textContent = g.islands + ' islands · ' + kw(g.installed_kw);
+    document.getElementById('gn-run').textContent = g.run;
+    document.getElementById('gn-of').textContent = 'of ' + g.total + ' running';
+    gBar(document.getElementById('gn-bar'), g);
+    const keys = document.getElementById('gn-keys'); keys.replaceChildren();
+    for (const [k, l] of [['down', 'Down'], ['maint', 'Maintenance'], ['disc', 'Disconnected'], ['unk', 'Unknown']]) {
+      if (!g[k]) continue; const sp = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(' + G_COL[k] + ')'); sp.append(i, el('b', '', String(g[k])), document.createTextNode(l)); keys.appendChild(sp);
+    }
+    if (g.major) { const sp = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(--red)'); sp.append(i, el('b', '', String(g.major)), document.createTextNode('major faults')); keys.appendChild(sp); }
+    const bad = (ok('genset_list') || []).filter((x) => x.state === 'down').sort((a, b) => gRank(a) - gRank(b) || a.island.localeCompare(b.island));
+    list.replaceChildren(...bad.slice(0, 3).map((x) => gRow(x, true)));
+    if (bad.length > 3) list.appendChild(el('div', 'sec-h', '+' + (bad.length - 3) + ' more down · tap for all'));
+    if (!bad.length) list.replaceChildren(el('div', 'okline', 'No gensets down'));
+  };
+  const gensCard = document.getElementById('gens');
+  if (gensCard) {
+    gensCard.addEventListener('click', () => go({ kind: 'gensets' }));
+    gensCard.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go({ kind: 'gensets' }); } });
+  }
   const evItem = (r, scheduled) => {
     const d = naRow(scheduled ? 'shut' : 'over', scheduled ? 'Today ' + hm(r.start_label) : (r.type === 'Planned' ? 'Planned' : 'No power'), short(r.island) + (scheduled ? ' shutdown' : ''),
       r.cause + ' · ' + unitS(r.unit), scheduled ? r.duration_label.replace(' planned', '') : 'since ' + String(r.start_label).split(',')[0], null, null, 'div');
@@ -532,6 +612,7 @@ dash.calc('task_status', {
   };
 
   function drawSide(animate) {
+    side.classList.remove('gview');
     const atolls = ok('atoll_summary'), islands = ok('island_tasks'), board = ok('board'), units = ok('by_unit'), outs = ok('outage_list');
     if (!atolls || !islands || !board) { pending(side, dash.data(!atolls ? 'atoll_summary' : !islands ? 'island_tasks' : 'board')); return; }
     const parts = [];
@@ -649,6 +730,30 @@ dash.calc('task_status', {
         grid.appendChild(b);
       }
       parts.push(grid);
+    } else if (view.kind === 'gensets') {
+      const gl = ok('genset_list') || [], s = (ok('genset_summary') || [{}])[0];
+      parts.push(topBar('Gensets', 'All SCRD islands · live from SRD Utility Manager'));
+      const tiles = el('div', 'tiles');
+      tiles.append(tile(s.run ?? '—', 'Running', 'good'), tile(s.down ?? '—', 'Down', s.down ? 'bad' : 'good'), tile(s.maint ?? '—', 'Maintenance', s.maint ? 'hold' : ''),
+        tile(s.disc ?? '—', 'Disconnected'), tile(s.major ?? '—', 'Major faults', s.major ? 'bad' : 'good'), tile(s.overhaul ?? '—', 'Overhaul due', s.overhaul ? 'hold' : ''),
+        tile(s.available_kw != null ? kw(s.available_kw) : '—', 'Available of ' + (s.installed_kw != null ? kw(s.installed_kw) : '—')));
+      parts.push(tiles);
+      const by = new Map(); for (const g of gl) { if (!by.has(g.island)) by.set(g.island, []); by.get(g.island).push(g); }
+      const score = (gs) => gs.filter((g) => g.state === 'down').length * 10 + gs.filter((g) => g.state === 'maint').length * 5 + gs.filter((g) => g.fault === 'major').length;
+      const grid = el('div', 'dgrid'); side.classList.add('gview');
+      const known = new Set((ok('island_tasks') || []).map((r) => r.island));
+      for (const [isl, gs] of [...by.entries()].sort((a, b) => score(b[1]) - score(a[1]) || a[0].localeCompare(b[0]))) {
+        const b = el('div', 'iblock gblock' + (gs.some((g) => g.state === 'down') ? ' is-off' : ''));
+        const hb = el('button', 'ihead'); hb.type = 'button';
+        const down = gs.filter((g) => g.state === 'down').length;
+        hb.append(el('b', '', short(isl)), el('span', down ? 'gdn' : '', (down ? down + ' down · ' : '') + gs.filter((g) => g.state === 'run').length + ' of ' + gs.length + ' running'));
+        if (known.has(isl)) hb.addEventListener('click', () => go({ kind: 'island', island: isl }));
+        b.appendChild(hb);
+        gs.slice().sort((x, y) => gRank(x) - gRank(y)).forEach((g) => b.appendChild(gRow(g)));
+        grid.appendChild(b);
+      }
+      if (!gl.length) grid.appendChild(el('p', 'quiet', dash.data('genset_list').status === 'ok' ? 'No gensets found.' : 'Loading gensets…'));
+      parts.push(grid);
     } else if (view.kind === 'power') {
       const sum = (ok('outage_summary') || [{}])[0];
       const all = outs || [];
@@ -725,6 +830,10 @@ dash.calc('task_status', {
         if (!isPlan) tiles.append(tile(avg + '%', 'Average progress'));
       } else {
         tiles.append(tile(n('In progress'), 'Ongoing', 'prog'), tile(n('On hold'), 'On hold', n('On hold') ? 'hold' : ''), tile(n('Planned'), 'Planned', n('Planned') ? 'plan' : ''), tile(overdue, 'Overdue', overdue ? 'bad' : 'good'), tile(avg + '%', 'Average progress'));
+        if (view.kind === 'atoll' || view.kind === 'island') {
+          const gs = (ok('genset_list') || []).filter((g) => names.has(g.island));
+          if (gs.length) { const r = gs.filter((g) => g.state === 'run').length; tiles.append(tile(r + '/' + gs.length, 'Gensets running', r === gs.length ? 'good' : gs.some((g) => g.state === 'down') ? 'bad' : 'hold')); }
+        }
       }
       parts.push(tiles);
       const placeView = view.kind === 'atoll' || view.kind === 'island';
@@ -748,6 +857,14 @@ dash.calc('task_status', {
       }
       const od = (g) => g.tasks.filter((t) => t.state === 'overdue').length;
       groups.sort((x, y) => (od(y) - od(x)) || y.tasks.length - x.tasks.length);
+      if (view.kind === 'island') {
+        const gs = (ok('genset_list') || []).filter((g) => g.island === view.island).sort((x, y) => gRank(x) - gRank(y));
+        if (gs.length) {
+          const b = el('div', 'iblock gblock wide' + (gs.some((g) => g.state === 'down') ? ' is-off' : ''));
+          const hb = el('div', 'ihead'); hb.append(el('b', '', 'Gensets'), el('span', '', gs.filter((g) => g.state === 'run').length + ' of ' + gs.length + ' running · ' + kw(gs.reduce((s, g) => s + g.rated_kw, 0))));
+          b.appendChild(hb); gs.forEach((g) => b.appendChild(gRow(g))); grid.appendChild(b);
+        }
+      }
       for (const g of groups) {
         const b = el('div', 'iblock' + (g.r && g.r.power_off ? ' is-off' : ''));
         const hb = el('button', 'ihead'); hb.type = 'button';
@@ -844,7 +961,8 @@ dash.calc('task_status', {
     const selIsland = view.kind === 'island' ? view.island : null;
     const brd = ok('board') || [];
     const sel = view.kind === 'unit' || view.kind === 'status' ? new Set(brd.filter((t) => t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
-    const pw = view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island)) : null;
+    const pw = view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island))
+      : view.kind === 'gensets' ? new Set((ok('genset_list') || []).filter((g) => g.state === 'down' || g.state === 'maint').map((g) => g.island)) : null;
     const KX = P.kx || P.k, KY = P.ky || P.k;
     const gx = (lon) => P.ox + (lon - P.cx) * KX;
     const gy = (lat) => P.oy - (lat - P.cy) * KY;
@@ -1094,7 +1212,7 @@ dash.calc('task_status', {
   const render = () => {
     size();
     ['summary', 'outage_summary', 'team_summary', 'task_status'].forEach(fill);
-    drawPower(); drawTasks(); drawTeam(); drawSide(false);
+    drawPower(); drawTasks(); drawGensets(); drawTeam(); drawSide(false);
     cancelAnimationFrame(anim); cur = target(); drawMapAt(cur, true);
   };
   let rz = null;
