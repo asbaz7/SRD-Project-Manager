@@ -24,7 +24,7 @@ dash.calc('board', {
       const rank = done ? 5 : state === 'overdue' ? 0 : state === 'planned' ? 4 : state === 'hold' ? 3 : state === 'soon' ? 1 : 2;
       return { id: r.id, task: r.task, unit: r.unit, island: r.island, category: r.category, status,
         start_label: Number.isFinite(start) ? fmt.format(start) : '', starts_in,
-        progress, progress_label: progress + '%', due_label: hasDue ? fmt.format(due) : 'No due date', has_due: hasDue, due_note, days, state, rank, note: r.note || '', assigned: r.assigned || '' };
+        progress, progress_label: progress + '%', due_label: hasDue ? fmt.format(due) : 'No due date', has_due: hasDue, due_note, days, state, rank, note: r.note || '', assigned: r.assigned || '', genset_id: r.genset_id || '', genset: r.genset || '' };
     });
     return rows.sort((a, b) => a.rank - b.rank || (a.days === b.days ? 0 : a.days - b.days));
   },
@@ -370,7 +370,8 @@ dash.calc('task_status', {
   const gRow = (g, withIsland) => {
     const cls = G_CLS[g.state] + (g.state === 'run' && g.fault === 'major' ? ' gfault' : '');
     const title = (withIsland ? short(g.island) + ' · ' : '') + 'Genset ' + g.tag;
-    const bits = [g.make_model, (g.operating_kw && g.operating_kw !== g.rated_kw ? Math.round(g.operating_kw) + ' of ' : '') + Math.round(g.rated_kw) + ' kW', fmtH(g.hours), g.needs_overhaul ? 'overhaul due' : ''].filter(Boolean);
+    const linked = (ok('board') || []).filter((t) => t.genset_id === g.id && t.state !== 'done').length;
+    const bits = [g.make_model, (g.operating_kw && g.operating_kw !== g.rated_kw ? Math.round(g.operating_kw) + ' of ' : '') + Math.round(g.rated_kw) + ' kW', fmtH(g.hours), g.needs_overhaul ? 'overhaul due' : '', linked ? linked + (linked === 1 ? ' open task' : ' open tasks') : ''].filter(Boolean);
     const d = naRow(cls, g.state_label, title, bits.join(' · '), '', null, null, 'div');
     if (g.note) { const n = el('span', 'na-s flt', g.note); d.querySelector('.na-m').appendChild(n); }
     d.setAttribute('data-tip', g.island + ' · genset ' + g.tag + '\n' + (g.make_model || '') + '\n' + g.state_label + (g.fault ? ', ' + g.fault + ' fault' : '') + '\nRated ' + Math.round(g.rated_kw) + ' kW' + (g.operating_kw ? ', runs at ' + Math.round(g.operating_kw) + ' kW' : '')
@@ -583,7 +584,7 @@ dash.calc('task_status', {
   const taskCard = (t) => {
     const cls = t.state === 'done' ? 'done' : t.state === 'overdue' ? 'over' : t.status === 'On hold' ? 'hold' : t.status === 'Planned' ? 'plan' : 'due';
     const when = t.state === 'done' ? 'Done' : t.state === 'overdue' ? t.due_note.replace(' overdue', ' late') : t.status === 'On hold' ? 'On hold' : t.status === 'Planned' ? 'Planned' : 'Ongoing';
-    const d = naRow(cls + ' na-card', when, t.task, [...new Set([unitS(t.unit), t.category].filter(Boolean))].join(' · '), t.progress_label, null, null, 'div');
+    const d = naRow(cls + ' na-card', when, t.task, [...new Set([t.genset, unitS(t.unit), t.category].filter(Boolean))].join(' · '), t.progress_label, null, null, 'div');
     const ext = el('div', 'na-ext');
     const tr = el('div', 'track'); const f = el('div', 'fill'); f.style.width = Math.max(0, Math.min(100, t.progress)) + '%'; tr.appendChild(f);
     const planTxt = t.status === 'Planned' && t.start_label ? (t.starts_in > 0 ? 'Starts ' + t.start_label + ' · ' : t.starts_in === 0 ? 'Starts today · ' : 'Was due to start ' + t.start_label + ' · ') : '';

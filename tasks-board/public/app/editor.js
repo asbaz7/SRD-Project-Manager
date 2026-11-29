@@ -142,7 +142,24 @@
       due: h('input', { id: 'f-due', type: 'date', value: String(t.due || '').slice(0, 10) }),
       assigned: h('input', { id: 'f-assigned', type: 'text', maxlength: 200, value: t.assigned || '', placeholder: 'e.g. Ali Nabeeh Waseem, Haisham Jaufar' }),
       note: h('textarea', { id: 'f-note', rows: 2, maxlength: 240, placeholder: 'Latest update. For on-hold work, what it is waiting for.' }, t.note || ''),
+      genset: h('select', { id: 'f-genset' }),
     };
+    // gensets on the chosen island, from the SRD Utility Manager
+    const gLabel = (g) => 'Genset ' + g.tag + (g.make_model ? ' · ' + g.make_model : '');
+    const ST = { running: 'Running', down: 'Down', maintenance: 'Maintenance', disconnected: 'Disconnected' };
+    const fillGensets = (keep) => {
+      const all = SCRD.get('gensets') || [];
+      const gs = all.filter((g) => g.island === f.island.value)
+        .sort((a, b) => (parseInt(a.tag, 10) || 0) - (parseInt(b.tag, 10) || 0) || String(a.tag).localeCompare(String(b.tag)));
+      f.genset.replaceChildren(h('option', { value: '', text: gs.length ? 'Not about one genset' : (f.island.value ? 'No gensets listed for this island' : 'Choose the island first') }));
+      for (const g of gs) f.genset.append(h('option', { value: g.id, text: gLabel(g) + ' (' + (ST[g.status] || 'Unknown') + ')' }));
+      if (keep && t.genset_id && !gs.some((g) => g.id === t.genset_id)) f.genset.append(h('option', { value: t.genset_id, text: t.genset || 'Genset no longer listed' }));
+      f.genset.value = keep ? (t.genset_id || '') : '';
+      f.genset.disabled = !gs.length && !(keep && t.genset_id);
+    };
+    fillGensets(true);
+    f.island.addEventListener('change', () => fillGensets(false));
+    const gensetLabel = () => { const g = (SCRD.get('gensets') || []).find((x) => x.id === f.genset.value); return g ? gLabel(g) : f.genset.value ? (t.genset || '') : ''; };
     f.status.addEventListener('change', () => {
       if (f.status.value === 'Completed') f.progress.value = 100;
       if (f.status.value === 'Planned' && !Number(f.progress.value)) f.progress.value = 0;
@@ -150,7 +167,7 @@
     openForm({
       title: isNew ? 'New task' : 'Edit task',
       sub: isNew ? 'It appears on the board as soon as you save.' : t.id,
-      fields: [field('Task', f.task, null, true), field('Island', f.island), field('Unit', f.unit), field('Work area', f.category), field('Status', f.status),
+      fields: [field('Task', f.task, null, true), field('Island', f.island), field('Genset', f.genset, 'Optional. Gensets from SRD Utility Manager.'), field('Unit', f.unit), field('Work area', f.category), field('Status', f.status),
         field('Progress (%)', f.progress), field('Start date', f.start), field('Due date', f.due), field('Assigned staff', f.assigned, null, true), field('Note', f.note, null, true)],
       onSave: {
         check: () => {
@@ -165,6 +182,7 @@
           return db.doc('tasks/' + id).set({
             task: f.task.value.trim(), island: f.island.value, unit: f.unit.value, category: f.category.value, status: f.status.value,
             progress: Math.round(Number(f.progress.value) || 0), start: f.start.value, due: f.due.value, assigned: f.assigned.value.trim(), note: f.note.value.trim(),
+            genset_id: f.genset.value || '', genset: f.genset.value ? gensetLabel() : '',
             updated_at: new Date().toISOString(), updated_by: uid || '',
           });
         },

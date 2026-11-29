@@ -27,6 +27,7 @@
     tasks: (r) => ({
       task: r.task, island: r.island, unit: r.unit, category: r.category, status: r.status, progress: r.progress,
       start: r.start_date || '', due: r.due_date || '', assigned: r.assigned || '', note: r.note || '',
+      genset_id: r.genset_id || '', genset: r.genset_label || '',
       source: r.source || undefined, sample: r.sample || undefined, updated_at: r.updated_at,
     }),
     outages: (r) => ({
@@ -40,6 +41,7 @@
     tasks: (d) => ({
       task: d.task, island: d.island, unit: d.unit, category: d.category, status: d.status, progress: d.progress,
       start_date: d.start || null, due_date: d.due || null, assigned: d.assigned || '', note: d.note || '',
+      genset_id: d.genset_id || null, genset_label: d.genset || null,
     }),
     outages: (d) => {
       const o = {};
