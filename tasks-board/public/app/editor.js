@@ -5,6 +5,7 @@
   const STATUSES = ['Planned', 'In progress', 'On hold', 'Completed'];
   const OFFSITE = ['SCRD office', 'SCRD workshop'];
   const TZ = 'Indian/Maldives';
+  const G_STATUS = [['running', 'Running'], ['standby', 'Standby'], ['down', 'Down'], ['maintenance', 'Maintenance'], ['disconnected', 'Disconnected'], ['unknown', 'Unknown']];
 
   const root = document.getElementById('gx');
   const addBtn = document.getElementById('add-btn');
@@ -117,7 +118,7 @@
       try { await onSave.write(); close(); }
       catch (err) {
         save.disabled = false;
-        msg.textContent = err && err.code === 'invalid_argument' ? 'You can view this board but not change it.' : err && err.code === 'quota_exceeded' ? 'The board’s storage is full. Delete old records first.' : 'Could not save. Check the connection and try again.';
+        msg.textContent = err && err.code === 'genset' ? err.message : err && err.code === 'invalid_argument' ? 'You can view this board but not change it.' : err && err.code === 'quota_exceeded' ? 'The board’s storage is full. Delete old records first.' : 'Could not save. Check the connection and try again.';
       }
     });
     back.replaceChildren(form);
@@ -130,6 +131,7 @@
   const taskForm = (t, preset) => {
     const rows = SCRD.get('tasks') || [];
     const isNew = !t;
+    let savedId = null;
     t = t || Object.assign({ status: 'Planned', progress: 0, start: todayISO(), due: '', unit: UNITS[0], category: AREAS[0] }, preset || {});
     const f = {
       task: h('input', { id: 'f-task', type: 'text', required: true, maxlength: 120, value: t.task || '', placeholder: 'e.g. Genset #2 top overhaul' }),
@@ -143,6 +145,7 @@
       assigned: h('input', { id: 'f-assigned', type: 'text', maxlength: 200, value: t.assigned || '', placeholder: 'e.g. Ali Nabeeh Waseem, Haisham Jaufar' }),
       note: h('textarea', { id: 'f-note', rows: 2, maxlength: 240, placeholder: 'Latest update. For on-hold work, what it is waiting for.' }, t.note || ''),
       genset: h('select', { id: 'f-genset' }),
+      gstatus: h('select', { id: 'f-gstatus' }),
     };
     // gensets on the chosen island, from the SRD Utility Manager
     const gLabel = (g) => 'Genset ' + g.tag + (g.make_model ? ' · ' + g.make_model : '');
@@ -157,8 +160,21 @@
       f.genset.value = keep ? (t.genset_id || '') : '';
       f.genset.disabled = !gs.length && !(keep && t.genset_id);
     };
-    fillGensets(true);
-    f.island.addEventListener('change', () => fillGensets(false));
+    // optional: also update the chosen genset's status in SRD Utility Manager
+    const gStatusField = field('Genset status', f.gstatus, 'Leave it, or update the genset in SRD Utility Manager when you save.');
+    const fillGStatus = () => {
+      const g = (SCRD.get('gensets') || []).find((x) => x.id === f.genset.value);
+      gStatusField.hidden = !g;
+      f.gstatus.replaceChildren();
+      if (!g) return;
+      const cur = G_STATUS.find((x) => x[0] === g.status);
+      f.gstatus.append(h('option', { value: '', text: 'Leave as ' + (cur ? cur[1] : 'it is') }));
+      G_STATUS.filter((x) => x[0] !== g.status).forEach(([v, t]) => f.gstatus.append(h('option', { value: v, text: 'Change to ' + t + (v === 'down' ? ' (opens a repair work order)' : '') })));
+      f.gstatus.value = '';
+    };
+    fillGensets(true); fillGStatus();
+    f.island.addEventListener('change', () => { fillGensets(false); fillGStatus(); });
+    f.genset.addEventListener('change', fillGStatus);
     const gensetLabel = () => { const g = (SCRD.get('gensets') || []).find((x) => x.id === f.genset.value); return g ? gLabel(g) : f.genset.value ? (t.genset || '') : ''; };
     f.status.addEventListener('change', () => {
       if (f.status.value === 'Completed') f.progress.value = 100;
@@ -167,7 +183,7 @@
     openForm({
       title: isNew ? 'New task' : 'Edit task',
       sub: isNew ? 'It appears on the board as soon as you save.' : t.id,
-      fields: [field('Task', f.task, null, true), field('Island', f.island), field('Genset', f.genset, 'Optional. Gensets from SRD Utility Manager.'), field('Unit', f.unit), field('Work area', f.category), field('Status', f.status),
+      fields: [field('Task', f.task, null, true), field('Island', f.island), field('Genset', f.genset, 'Optional. Gensets from SRD Utility Manager.'), gStatusField, field('Unit', f.unit), field('Work area', f.category), field('Status', f.status),
         field('Progress (%)', f.progress), field('Start date', f.start), field('Due date', f.due), field('Assigned staff', f.assigned, null, true), field('Note', f.note, null, true)],
       onSave: {
         check: () => {
@@ -177,14 +193,23 @@
           const p = Number(f.progress.value); if (!(p >= 0 && p <= 100)) return 'Progress must be between 0 and 100.';
           return '';
         },
-        write: () => {
-          const id = isNew ? nextId(rows, 'SCRD-') : t.id;
-          return db.doc('tasks/' + id).set({
+        write: async () => {
+          const id = savedId || (isNew ? nextId(rows, 'SCRD-') : t.id);
+          const g = f.gstatus.value ? (SCRD.get('gensets') || []).find((x) => x.id === f.genset.value) : null;
+          await db.doc('tasks/' + id).set({
             task: f.task.value.trim(), island: f.island.value, unit: f.unit.value, category: f.category.value, status: f.status.value,
             progress: Math.round(Number(f.progress.value) || 0), start: f.start.value, due: f.due.value, assigned: f.assigned.value.trim(), note: f.note.value.trim(),
             genset_id: f.genset.value || '', genset: f.genset.value ? gensetLabel() : '',
             updated_at: new Date().toISOString(), updated_by: uid || '',
           });
+          savedId = id;
+          if (g) {
+            const note = f.task.value.trim() + ' (' + id + ')' + (f.note.value.trim() ? ': ' + f.note.value.trim() : '');
+            const keepFault = ['minor', 'major'].includes(g.fault_level) ? g.fault_level : 'none';
+            const { error } = await window.SCRD_AUTH.sb.rpc('scrd_board_set_genset', { p_id: g.id, p_status: f.gstatus.value, p_note: note, p_fault: keepFault, p_fault_note: keepFault === 'none' ? null : (g.fault_note || note) });
+            if (error) { const e = new Error('The task was saved, but the genset status was not changed: ' + error.message); e.code = 'genset'; throw e; }
+            if (window.SCRD_reloadGensets) await window.SCRD_reloadGensets();
+          }
         },
       },
       onDelete: isNew ? null : () => db.doc('tasks/' + t.id).delete(),
@@ -284,7 +309,6 @@
   syncSample();
 
   // ---- genset status (saved to the SRD Utility Manager) ----
-  const G_STATUS = [['running', 'Running'], ['standby', 'Standby'], ['down', 'Down'], ['maintenance', 'Maintenance'], ['disconnected', 'Disconnected'], ['unknown', 'Unknown']];
   const gensetForm = (g) => {
     const sel = (id, pairs, v) => { const s = h('select', { id }); pairs.forEach(([val, txt]) => s.append(h('option', { value: val, text: txt }))); s.value = v; return s; };
     const clean = (s) => String(s || '').replace(/\s*\(from SCRD board[^)]*\)\s*$/, '').replace(/^(Condition report|Monthly update) \d{4}-\d{2}:\s*/i, '').trim();
