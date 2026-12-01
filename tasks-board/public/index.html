@@ -764,6 +764,9 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
 .na-r.goff { --c: var(--ink3); } .na-r.goff .na-w { color: var(--ink2); }
 .na-r.gfault .na-w::after { content: " · fault"; color: #F2A2A2; }
 .na-r .na-s.flt { color: #F2B3B3; }
+.na-r.gstby { --c: var(--t-prog); } .na-r.gstby .na-w { color: #9CC3F2; }
+.gx.can-edit .gblock .na-r { cursor: pointer; }
+.gx.can-edit .gblock .na-r:hover { background: rgb(255 255 255 / .07); }
 .gblock .na-r { cursor: default; grid-template-columns: 5.6em minmax(0, 1fr); }
 .gblock .na-x { display: none; }
 .gblock.wide { grid-column: span 2; }

@@ -283,11 +283,41 @@
   document.getElementById('m-clear').addEventListener('click', () => { toggleMenu(false); clearSample(); });
   syncSample();
 
+  // ---- genset status (saved to the SRD Utility Manager) ----
+  const G_STATUS = [['running', 'Running'], ['standby', 'Standby'], ['down', 'Down'], ['maintenance', 'Maintenance'], ['disconnected', 'Disconnected'], ['unknown', 'Unknown']];
+  const gensetForm = (g) => {
+    const sel = (id, pairs, v) => { const s = h('select', { id }); pairs.forEach(([val, txt]) => s.append(h('option', { value: val, text: txt }))); s.value = v; return s; };
+    const clean = (s) => String(s || '').replace(/\s*\(from SCRD board[^)]*\)\s*$/, '').replace(/^(Condition report|Monthly update) \d{4}-\d{2}:\s*/i, '').trim();
+    const f = {
+      status: sel('g-status', G_STATUS, G_STATUS.some((x) => x[0] === g.status) ? g.status : 'unknown'),
+      note: h('textarea', { id: 'g-note', rows: 2, maxlength: 300, placeholder: 'What happened, or what it is waiting for' }, clean(g.status_note)),
+      fault: sel('g-fault', [['none', 'No fault'], ['minor', 'Minor fault'], ['major', 'Major fault']], ['minor', 'major'].includes(g.fault_level) ? g.fault_level : 'none'),
+      faultNote: h('input', { id: 'g-fnote', type: 'text', maxlength: 300, value: g.fault_level && g.fault_level !== 'none' ? (g.fault_note || '') : '', placeholder: 'e.g. Turbo temperature high above 200 kW' }),
+    };
+    const syncFault = () => { f.faultNote.disabled = f.fault.value === 'none'; };
+    f.fault.addEventListener('change', syncFault); syncFault();
+    openForm({
+      title: 'Genset ' + g.tag + ' · ' + String(g.island).replace(/^[A-Za-z]+\.\s*/, ''),
+      sub: (g.make_model || '') + ' · ' + Math.round(Number(g.rated_kw) || 0) + ' kW. Saved to SRD Utility Manager.',
+      fields: [field('Status', f.status), field('Fault', f.fault), field('Status note', f.note, f.status.value === 'down' ? null : 'Setting a genset to Down opens a repair work order in SRD Utility Manager.', true), field('Fault details', f.faultNote, null, true)],
+      onSave: {
+        check: () => (f.fault.value !== 'none' && !f.faultNote.value.trim() ? 'Describe the fault, or set Fault to No fault.' : f.status.value !== 'running' && f.status.value !== 'standby' && !f.note.value.trim() ? 'Add a short note saying why.' : ''),
+        write: async () => {
+          const { error } = await window.SCRD_AUTH.sb.rpc('scrd_board_set_genset', { p_id: g.id, p_status: f.status.value, p_note: f.note.value.trim(), p_fault: f.fault.value, p_fault_note: f.faultNote.value.trim() || null });
+          if (error) { const e = new Error(error.message); if (/not allowed/i.test(error.message)) e.code = 'invalid_argument'; throw e; }
+          if (window.SCRD_reloadGensets) await window.SCRD_reloadGensets();
+        },
+      },
+    });
+  };
+
   // ---- tap a task or an interruption on a detail screen to edit it ----
   const raw = (kind, id) => (SCRD.get(kind) || []).find((r) => r.id === id);
   document.getElementById('side').addEventListener('click', (e) => {
     const add = e.target.closest('[data-add]');
     if (add) { e.stopPropagation(); if (add.dataset.add === 'outage') outageForm(null, { island: add.dataset.island }); else taskForm(null, { island: add.dataset.island }); return; }
+    const gc = e.target.closest('[data-gid]');
+    if (gc) { const g = (SCRD.get('gensets') || []).find((x) => x.id === gc.dataset.gid); if (g) { e.stopPropagation(); gensetForm(g); } return; }
     const tc = e.target.closest('[data-tid]');
     if (tc) { const t = raw('tasks', tc.dataset.tid); if (t) { e.stopPropagation(); taskForm(t); } return; }
     const oc = e.target.closest('[data-oid], .log tr[data-key]');

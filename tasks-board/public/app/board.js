@@ -219,10 +219,10 @@ dash.calc('genset_list', {
   title: 'Gensets on SCRD islands',
   description: 'Every genset from the SRD Utility Manager, with its state: running, down, maintenance, disconnected or unknown.',
   fn: (gensets) => gensets.map((g) => {
-    const state = g.status === 'running' ? 'run' : g.status === 'down' ? 'down' : g.status === 'maintenance' ? 'maint' : g.status === 'disconnected' ? 'disc' : 'unk';
-    const clean = (s) => String(s || '').replace(/^(Condition report|Monthly update) \d{4}-\d{2}:\s*/i, '').trim();
+    const state = g.status === 'running' ? 'run' : g.status === 'standby' ? 'stby' : g.status === 'down' ? 'down' : g.status === 'maintenance' ? 'maint' : g.status === 'disconnected' ? 'disc' : 'unk';
+    const clean = (s) => String(s || '').replace(/\s*\(from SCRD board[^)]*\)\s*$/, '').replace(/^(Condition report|Monthly update) \d{4}-\d{2}:\s*/i, '').trim();
     return Object.assign({}, g, {
-      state, state_label: { run: 'Running', down: 'Down', maint: 'Maintenance', disc: 'Disconnected', unk: 'Unknown' }[state],
+      state, state_label: { run: 'Running', stby: 'Standby', down: 'Down', maint: 'Maintenance', disc: 'Disconnected', unk: 'Unknown' }[state],
       rated_kw: Number(g.rated_kw) || 0, operating_kw: Number(g.operating_kw) || 0,
       fault: g.fault_level === 'major' || g.fault_level === 'minor' ? g.fault_level : '',
       note: clean(g.fault_level && g.fault_level !== 'none' && g.fault_note ? g.fault_note : state !== 'run' ? g.status_note : ''),
@@ -239,7 +239,7 @@ dash.calc('genset_summary', {
     const c = (st) => gl.filter((g) => g.state === st).length;
     const run = gl.filter((g) => g.state === 'run');
     return [{
-      total: gl.length, run: run.length, down: c('down'), maint: c('maint'), disc: c('disc'), unk: c('unk'),
+      total: gl.length, run: run.length, stby: c('stby'), down: c('down'), maint: c('maint'), disc: c('disc'), unk: c('unk'),
       major: gl.filter((g) => g.fault === 'major').length, minor: gl.filter((g) => g.fault === 'minor').length,
       overhaul: gl.filter((g) => g.needs_overhaul).length,
       installed_kw: gl.reduce((s, g) => s + g.rated_kw, 0), available_kw: run.reduce((s, g) => s + (g.operating_kw || g.rated_kw), 0),
@@ -362,9 +362,9 @@ dash.calc('task_status', {
   const unitS = (u) => String(u || '').replace(/ Services? Unit$| Unit$/, '').replace('Administration and Support', 'Admin & Support').replace('Water and Sewage', 'Water & Sewage');
   const hm = (lbl) => String(lbl).replace(/^.*?,\s*/, '');
   // ---------- gensets ----------
-  const G_COL = { run: '--green', down: '--red', maint: '--amber', disc: '--ink3', unk: '--violet' };
-  const G_CLS = { run: 'gok', down: 'gdown', maint: 'gmaint', disc: 'goff', unk: 'goff' };
-  const gRank = (g) => ({ down: 0, maint: 1, unk: 2, disc: 3, run: 4 })[g.state] - (g.fault === 'major' ? 0.5 : 0);
+  const G_COL = { run: '--green', stby: '--t-prog', down: '--red', maint: '--amber', disc: '--ink3', unk: '--violet' };
+  const G_CLS = { run: 'gok', stby: 'gstby', down: 'gdown', maint: 'gmaint', disc: 'goff', unk: 'goff' };
+  const gRank = (g) => ({ down: 0, maint: 1, unk: 2, disc: 3, stby: 3.8, run: 4 })[g.state] - (g.fault === 'major' ? 0.5 : 0);
   const kw = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + ' MW' : Math.round(n) + ' kW';
   const fmtH = (h) => h == null ? '' : Math.round(h).toLocaleString('en-US') + ' h';
   const gRow = (g, withIsland) => {
@@ -373,6 +373,7 @@ dash.calc('task_status', {
     const linked = (ok('board') || []).filter((t) => t.genset_id === g.id && t.state !== 'done').length;
     const bits = [g.make_model, (g.operating_kw && g.operating_kw !== g.rated_kw ? Math.round(g.operating_kw) + ' of ' : '') + Math.round(g.rated_kw) + ' kW', fmtH(g.hours), g.needs_overhaul ? 'overhaul due' : '', linked ? linked + (linked === 1 ? ' open task' : ' open tasks') : ''].filter(Boolean);
     const d = naRow(cls, g.state_label, title, bits.join(' · '), '', null, null, 'div');
+    d.dataset.gid = g.id;
     if (g.note) { const n = el('span', 'na-s flt', g.note); d.querySelector('.na-m').appendChild(n); }
     d.setAttribute('data-tip', g.island + ' · genset ' + g.tag + '\n' + (g.make_model || '') + '\n' + g.state_label + (g.fault ? ', ' + g.fault + ' fault' : '') + '\nRated ' + Math.round(g.rated_kw) + ' kW' + (g.operating_kw ? ', runs at ' + Math.round(g.operating_kw) + ' kW' : '')
       + (g.hours != null ? '\n' + fmtH(g.hours) + ' total' : '') + (g.hours_since_overhaul != null ? ', ' + fmtH(g.hours_since_overhaul) + ' since overhaul' : '') + (g.note ? '\n' + g.note : ''));
@@ -380,7 +381,7 @@ dash.calc('task_status', {
   };
   const gBar = (box, s) => {
     box.replaceChildren();
-    for (const k of ['run', 'maint', 'down', 'disc', 'unk']) { if (!s[k]) continue; const i = el('i'); i.style.setProperty('--c', 'var(' + G_COL[k] + ')'); i.style.flex = s[k] + ' 0 0'; box.appendChild(i); }
+    for (const k of ['run', 'stby', 'maint', 'down', 'disc', 'unk']) { if (!s[k]) continue; const i = el('i'); i.style.setProperty('--c', 'var(' + G_COL[k] + ')'); i.style.flex = s[k] + ' 0 0'; box.appendChild(i); }
   };
   const drawGensets = () => {
     const card = document.getElementById('gens'); if (!card) return;
@@ -393,7 +394,7 @@ dash.calc('task_status', {
     document.getElementById('gn-of').textContent = 'of ' + g.total + ' running';
     gBar(document.getElementById('gn-bar'), g);
     const keys = document.getElementById('gn-keys'); keys.replaceChildren();
-    for (const [k, l] of [['down', 'Down'], ['maint', 'Maintenance'], ['disc', 'Disconnected'], ['unk', 'Unknown']]) {
+    for (const [k, l] of [['down', 'Down'], ['stby', 'Standby'], ['maint', 'Maintenance'], ['disc', 'Disconnected'], ['unk', 'Unknown']]) {
       if (!g[k]) continue; const sp = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(' + G_COL[k] + ')'); sp.append(i, el('b', '', String(g[k])), document.createTextNode(l)); keys.appendChild(sp);
     }
     if (g.major) { const sp = el('span'); const i = el('i'); i.style.setProperty('--c', 'var(--red)'); sp.append(i, el('b', '', String(g.major)), document.createTextNode('major faults')); keys.appendChild(sp); }

@@ -43,6 +43,7 @@
     if (error) { if (SCRD.get('gensets') == null) SCRD.fail('gensets', error.message); return; }
     SCRD.set('gensets', data || []);
   };
+  window.SCRD_reloadGensets = loadGensets;
   loadGensets();
   setInterval(loadGensets, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadGensets(); });
