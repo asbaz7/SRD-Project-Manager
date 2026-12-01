@@ -65,7 +65,7 @@
     const isl = (SCRD.get('islands') || []).slice().sort((a, b) => a.island.localeCompare(b.island));
     const byAtoll = new Map();
     for (const r of isl) { const k = r.atoll_name ? r.atoll + ' · ' + r.atoll_name : r.atoll; if (!byAtoll.has(k)) byAtoll.set(k, []); byAtoll.get(k).push(r.island); }
-    if (extra) { const g = h('optgroup', { label: 'Office and other locations' }); extra.forEach((x) => g.append(h('option', { value: x, text: x }))); sel.append(g); }
+    if (extra) { const g = h('optgroup', { label: 'Current location (not on the map)' }); extra.forEach((x) => g.append(h('option', { value: x, text: x }))); sel.append(g); }
     for (const [k, list] of byAtoll) { const g = h('optgroup', { label: k }); list.forEach((x) => g.append(h('option', { value: x, text: x }))); sel.append(g); }
     if (value && ![...sel.options].some((o) => o.value === value)) sel.append(h('option', { value, text: value }));
     sel.value = value || '';
@@ -135,7 +135,8 @@
     t = t || Object.assign({ status: 'Planned', progress: 0, start: todayISO(), due: '', unit: UNITS[0], category: AREAS[0] }, preset || {});
     const f = {
       task: h('input', { id: 'f-task', type: 'text', required: true, maxlength: 120, value: t.task || '', placeholder: 'e.g. Genset #2 top overhaul' }),
-      island: islandSelect('f-island', t.island, [...new Set(OFFSITE.concat(rows.map((r) => r.island).filter((x) => x && !(SCRD.get('islands') || []).some((i) => i.island === x))))].sort((a, b) => (OFFSITE.includes(b) - OFFSITE.includes(a)) || a.localeCompare(b))),
+      // only the islands on the map; an older task at another location keeps showing its own location
+      island: islandSelect('f-island', t.island, t.island && !(SCRD.get('islands') || []).some((i) => i.island === t.island) ? [t.island] : null),
       unit: listSelect('f-unit', UNITS, t.unit),
       category: listSelect('f-area', AREAS, t.category),
       status: listSelect('f-status', STATUSES, t.status === 'Not started' ? 'Planned' : t.status),
