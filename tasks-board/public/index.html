@@ -771,6 +771,8 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
 .gblock .na-s { white-space: normal; overflow: visible; text-overflow: clip; }
 .gx .gview .dgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21em), 1fr)); }
 .ihead .gdn { color: #FF8C8C; font-weight: 700; }
+.tsmall .done-link { margin-left: auto; color: var(--ink2); }
+.tsmall .done-link b { color: #8FD3AE; }
 </style>
 </head>
 <body>
@@ -810,6 +812,7 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
       <div class="tsmall">
         <button type="button" class="bad linkish" id="tb-over"><b data-source="summary" data-field="overdue" data-row="0">—</b> overdue ›</button>
         <span><b data-source="summary" data-field="due_week" data-row="0">—</b> due in 7 days</span>
+        <button type="button" class="linkish done-link" id="tb-done"><b data-source="task_status" data-where="status=Completed" data-field="count">—</b> completed ›</button>
       </div>
     </section>
 

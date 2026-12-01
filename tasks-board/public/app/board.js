@@ -24,7 +24,7 @@ dash.calc('board', {
       const rank = done ? 5 : state === 'overdue' ? 0 : state === 'planned' ? 4 : state === 'hold' ? 3 : state === 'soon' ? 1 : 2;
       return { id: r.id, task: r.task, unit: r.unit, island: r.island, category: r.category, status,
         start_label: Number.isFinite(start) ? fmt.format(start) : '', starts_in,
-        progress, progress_label: progress + '%', due_label: hasDue ? fmt.format(due) : 'No due date', has_due: hasDue, due_note, days, state, rank, note: r.note || '', assigned: r.assigned || '', genset_id: r.genset_id || '', genset: r.genset || '' };
+        progress, progress_label: progress + '%', due_label: hasDue ? fmt.format(due) : 'No due date', has_due: hasDue, due_note, days, state, rank, note: r.note || '', assigned: r.assigned || '', genset_id: r.genset_id || '', genset: r.genset || '', updated_at: r.updated_at || '' };
     });
     return rows.sort((a, b) => a.rank - b.rank || (a.days === b.days ? 0 : a.days - b.days));
   },
@@ -531,6 +531,7 @@ dash.calc('task_status', {
   document.getElementById('tb-prog').addEventListener('click', () => go({ kind: 'status', status: 'In progress' }));
   document.getElementById('tb-hold').addEventListener('click', () => go({ kind: 'status', status: 'On hold' }));
   document.getElementById('tb-plan').addEventListener('click', () => go({ kind: 'status', status: 'Planned' }));
+  document.getElementById('tb-done').addEventListener('click', () => go({ kind: 'status', status: 'Completed' }));
   document.getElementById('tb-over').addEventListener('click', () => go({ kind: 'status', status: 'Overdue' }));
 
   // ---------- team ----------
@@ -803,13 +804,15 @@ dash.calc('task_status', {
         back = { label: 'All units', view: { kind: 'list', tab: 'units' } };
       } else if (view.kind === 'status') {
         const isOver = view.status === 'Overdue';
-        title = isOver ? 'Overdue tasks' : view.status === 'In progress' ? 'Ongoing tasks' : view.status === 'Planned' ? 'Planned tasks' : 'On hold';
-        sub = isOver ? 'Past their due date and not yet complete' : view.status === 'On hold' ? 'Tasks waiting on something before work can continue' : view.status === 'Planned' ? 'Scheduled work that has not started yet' : 'Work under way now, across all atolls';
+        title = isOver ? 'Overdue tasks' : view.status === 'In progress' ? 'Ongoing tasks' : view.status === 'Planned' ? 'Planned tasks' : view.status === 'Completed' ? 'Completed tasks' : 'On hold';
+        sub = isOver ? 'Past their due date and not yet complete' : view.status === 'Completed' ? 'Finished work, most recently updated first' : view.status === 'On hold' ? 'Tasks waiting on something before work can continue' : view.status === 'Planned' ? 'Scheduled work that has not started yet' : 'Work under way now, across all atolls';
         ts = board.filter((t) => (isOver ? t.state === 'overdue' : t.status === view.status));
         const names = new Set(ts.map((t) => t.island)); isl = islands.filter((r) => names.has(r.island));
       } else { title = 'Office and other locations'; sub = 'SCRD office and workshop, and islands outside the seven atolls on the map'; ts = board.filter((t) => !known.has(t.island)); }
-      const open = ts.filter((t) => t.state !== 'done').sort(sortTasks);
-      const done = ts.filter((t) => t.state === 'done');
+      const isDoneV = view.kind === 'status' && view.status === 'Completed';
+      const byRecent = (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true });
+      const open = isDoneV ? ts.slice().sort(byRecent) : ts.filter((t) => t.state !== 'done').sort(sortTasks);
+      const done = isDoneV ? [] : ts.filter((t) => t.state === 'done').sort(byRecent);
       const n = (st) => open.filter((t) => t.status === st).length;
       const overdue = open.filter((t) => t.state === 'overdue').length;
       const avg = open.length ? Math.round(open.reduce((s, t) => s + t.progress, 0) / open.length) : 0;
@@ -824,11 +827,16 @@ dash.calc('task_status', {
       const week = open.filter((t) => t.days >= 0 && t.days <= 7).length;
       if (view.kind === 'status') {
         const isHold = view.status === 'On hold', isOverV = view.status === 'Overdue', isPlan = view.status === 'Planned';
+        if (isDoneV) {
+          const units = new Set(open.map((t) => t.unit)).size;
+          tiles.append(tile(open.length, 'Completed', 'good'), tile(locs, locs === 1 ? 'Location' : 'Locations'), tile(units, units === 1 ? 'Unit' : 'Units'));
+        } else {
         tiles.append(tile(open.length, isOverV ? 'Overdue' : isHold ? 'On hold' : isPlan ? 'Planned' : 'Ongoing', isOverV ? 'bad' : isHold ? 'hold' : isPlan ? 'plan' : 'prog'), tile(locs, locs === 1 ? 'Location' : 'Locations'));
         if (isPlan) { const wk = open.filter((t) => t.starts_in != null && t.starts_in >= 0 && t.starts_in <= 7).length; const late = open.filter((t) => t.starts_in != null && t.starts_in < 0).length; tiles.append(tile(wk, 'Start in 7 days', 'plan'), tile(late, 'Past start date', late ? 'hold' : 'good'), tile(overdue, 'Overdue', overdue ? 'bad' : 'good')); }
         else if (isOverV) { const worst = open.reduce((m, t) => Math.min(m, t.days), 0); tiles.append(tile(-worst + (worst === -1 ? ' day' : ' days'), 'Most overdue', 'bad')); }
         else if (!isHold) tiles.append(tile(overdue, 'Overdue', overdue ? 'bad' : 'good'), tile(week, 'Due in 7 days'));
         if (!isPlan) tiles.append(tile(avg + '%', 'Average progress'));
+        }
       } else {
         tiles.append(tile(n('In progress'), 'Ongoing', 'prog'), tile(n('On hold'), 'On hold', n('On hold') ? 'hold' : ''), tile(n('Planned'), 'Planned', n('Planned') ? 'plan' : ''), tile(overdue, 'Overdue', overdue ? 'bad' : 'good'), tile(avg + '%', 'Average progress'));
         if (view.kind === 'atoll' || view.kind === 'island') {
@@ -869,15 +877,15 @@ dash.calc('task_status', {
       for (const g of groups) {
         const b = el('div', 'iblock' + (g.r && g.r.power_off ? ' is-off' : ''));
         const hb = el('button', 'ihead'); hb.type = 'button';
-        hb.append(el('b', '', g.label), el('span', g.r && g.r.power_off ? 'off' : '', (g.r && g.r.power_off ? 'Power off · ' : '') + g.tasks.length + ' open'));
+        hb.append(el('b', '', g.label), el('span', g.r && g.r.power_off ? 'off' : '', (g.r && g.r.power_off ? 'Power off · ' : '') + g.tasks.length + (isDoneV ? ' completed' : ' open')));
         if (g.r && view.kind !== 'island') hb.addEventListener('click', () => go({ kind: 'island', island: g.r.island }));
         b.appendChild(hb);
         g.tasks.forEach((t) => b.appendChild(taskCard(t)));
-        if (!g.tasks.length) b.appendChild(el('p', 'quiet', 'No open tasks.'));
+        if (!g.tasks.length) b.appendChild(el('p', 'quiet', isDoneV ? 'No completed tasks.' : 'No open tasks.'));
         if (view.kind === 'island' && done.length) { b.appendChild(el('div', 'tgroup', 'Completed')); done.forEach((t) => b.appendChild(taskCard(t))); }
         grid.appendChild(b);
       }
-      if (!groups.length) grid.appendChild(el('p', 'quiet', 'No open tasks.'));
+      if (!groups.length) grid.appendChild(el('p', 'quiet', isDoneV ? 'No completed tasks yet.' : 'No open tasks.'));
       parts.push(grid);
       if (view.kind === 'atoll') { const q = isl.filter((r) => !r.open).map((r) => short(r.island)); if (q.length) parts.push(el('p', 'quiet', 'No open tasks on ' + q.join(', ') + '.')); }
     }
@@ -961,7 +969,7 @@ dash.calc('task_status', {
     const fa = focusOf(islands);
     const selIsland = view.kind === 'island' ? view.island : null;
     const brd = ok('board') || [];
-    const sel = view.kind === 'unit' || view.kind === 'status' ? new Set(brd.filter((t) => t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
+    const sel = view.kind === 'unit' || view.kind === 'status' ? new Set(brd.filter((t) => (view.kind === 'status' && view.status === 'Completed') ? t.state === 'done' : t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
     const pw = view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island))
       : view.kind === 'gensets' ? new Set((ok('genset_list') || []).filter((g) => g.state === 'down' || g.state === 'maint').map((g) => g.island)) : null;
     const KX = P.kx || P.k, KY = P.ky || P.k;
