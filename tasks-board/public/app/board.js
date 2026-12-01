@@ -734,28 +734,45 @@ dash.calc('task_status', {
       }
       parts.push(grid);
     } else if (view.kind === 'gensets') {
-      const gl = ok('genset_list') || [], s = (ok('genset_summary') || [{}])[0];
-      parts.push(topBar('Gensets', 'All SCRD islands · live from SRD Utility Manager'));
+      const all = ok('genset_list') || [], s = (ok('genset_summary') || [{}])[0];
+      // tap a tile to show only those gensets; tap it again (or All) to clear
+      const GF = {
+        run: ['Running gensets', (g) => g.state === 'run'], down: ['Gensets down', (g) => g.state === 'down'],
+        maint: ['Gensets in maintenance', (g) => g.state === 'maint'], disc: ['Disconnected gensets', (g) => g.state === 'disc'],
+        major: ['Gensets with major faults', (g) => g.fault === 'major'], overhaul: ['Gensets due for overhaul', (g) => g.needs_overhaul],
+      };
+      const fk = GF[view.gfilter] ? view.gfilter : '';
+      const gl = fk ? all.filter(GF[fk][1]) : all;
+      parts.push(topBar(fk ? GF[fk][0] : 'Gensets', (fk ? gl.length + ' of ' + all.length + ' gensets · tap the tile again to show all' : 'All SCRD islands · live from SRD Utility Manager'), fk ? { label: 'All gensets', view: { kind: 'gensets' } } : null));
       const tiles = el('div', 'tiles');
-      tiles.append(tile(s.run ?? '—', 'Running', 'good'), tile(s.down ?? '—', 'Down', s.down ? 'bad' : 'good'), tile(s.maint ?? '—', 'Maintenance', s.maint ? 'hold' : ''),
-        tile(s.disc ?? '—', 'Disconnected'), tile(s.major ?? '—', 'Major faults', s.major ? 'bad' : 'good'), tile(s.overhaul ?? '—', 'Overhaul due', s.overhaul ? 'hold' : ''),
-        tile(s.available_kw != null ? kw(s.available_kw) : '—', 'Available of ' + (s.installed_kw != null ? kw(s.installed_kw) : '—')));
+      const ft = (key, v, label, cls) => {
+        const t = tile(v, label, cls); t.classList.add('tbtn'); if (key === fk) t.classList.add('on');
+        t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('aria-pressed', key === fk ? 'true' : 'false');
+        const act = () => go(key === fk ? { kind: 'gensets' } : { kind: 'gensets', gfilter: key });
+        t.addEventListener('click', act); t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+        return t;
+      };
+      tiles.append(ft('run', s.run ?? '—', 'Running', 'good'), ft('down', s.down ?? '—', 'Down', s.down ? 'bad' : 'good'), ft('maint', s.maint ?? '—', 'Maintenance', s.maint ? 'hold' : ''),
+        ft('disc', s.disc ?? '—', 'Disconnected'), ft('major', s.major ?? '—', 'Major faults', s.major ? 'bad' : 'good'), ft('overhaul', s.overhaul ?? '—', 'Overhaul due', s.overhaul ? 'hold' : ''),
+        ft('run', s.available_kw != null ? kw(s.available_kw) : '—', 'Available of ' + (s.installed_kw != null ? kw(s.installed_kw) : '—')));
       parts.push(tiles);
       const by = new Map(); for (const g of gl) { if (!by.has(g.island)) by.set(g.island, []); by.get(g.island).push(g); }
+      const allBy = new Map(); for (const g of all) { if (!allBy.has(g.island)) allBy.set(g.island, []); allBy.get(g.island).push(g); }
       const score = (gs) => gs.filter((g) => g.state === 'down').length * 10 + gs.filter((g) => g.state === 'maint').length * 5 + gs.filter((g) => g.fault === 'major').length;
       const grid = el('div', 'dgrid'); side.classList.add('gview');
       const known = new Set((ok('island_tasks') || []).map((r) => r.island));
-      for (const [isl, gs] of [...by.entries()].sort((a, b) => score(b[1]) - score(a[1]) || a[0].localeCompare(b[0]))) {
-        const b = el('div', 'iblock gblock' + (gs.some((g) => g.state === 'down') ? ' is-off' : ''));
+      for (const [isl, gs] of [...by.entries()].sort((a, b) => score(b[1]) - score(a[1]) || b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+        const whole = allBy.get(isl) || gs;
+        const b = el('div', 'iblock gblock' + (whole.some((g) => g.state === 'down') ? ' is-off' : ''));
         const hb = el('button', 'ihead'); hb.type = 'button';
-        const down = gs.filter((g) => g.state === 'down').length;
-        hb.append(el('b', '', short(isl)), el('span', down ? 'gdn' : '', (down ? down + ' down · ' : '') + gs.filter((g) => g.state === 'run').length + ' of ' + gs.length + ' running'));
+        const down = whole.filter((g) => g.state === 'down').length;
+        hb.append(el('b', '', short(isl)), el('span', down ? 'gdn' : '', (down ? down + ' down · ' : '') + whole.filter((g) => g.state === 'run').length + ' of ' + whole.length + ' running'));
         if (known.has(isl)) hb.addEventListener('click', () => go({ kind: 'island', island: isl }));
         b.appendChild(hb);
         gs.slice().sort((x, y) => gRank(x) - gRank(y)).forEach((g) => b.appendChild(gRow(g)));
         grid.appendChild(b);
       }
-      if (!gl.length) grid.appendChild(el('p', 'quiet', dash.data('genset_list').status === 'ok' ? 'No gensets found.' : 'Loading gensets…'));
+      if (!gl.length) grid.appendChild(el('p', 'quiet', dash.data('genset_list').status !== 'ok' ? 'Loading gensets…' : fk ? 'None right now.' : 'No gensets found.'));
       parts.push(grid);
     } else if (view.kind === 'power') {
       const sum = (ok('outage_summary') || [{}])[0];
@@ -972,7 +989,7 @@ dash.calc('task_status', {
     const brd = ok('board') || [];
     const sel = view.kind === 'unit' || view.kind === 'status' ? new Set(brd.filter((t) => (view.kind === 'status' && view.status === 'Completed') ? t.state === 'done' : t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
     const pw = view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island))
-      : view.kind === 'gensets' ? new Set((ok('genset_list') || []).filter((g) => g.state === 'down' || g.state === 'maint').map((g) => g.island)) : null;
+      : view.kind === 'gensets' ? new Set((ok('genset_list') || []).filter((g) => ({ run: g.state === 'run', down: g.state === 'down', maint: g.state === 'maint', disc: g.state === 'disc', major: g.fault === 'major', overhaul: g.needs_overhaul })[view.gfilter] ?? (g.state === 'down' || g.state === 'maint')).map((g) => g.island)) : null;
     const KX = P.kx || P.k, KY = P.ky || P.k;
     const gx = (lon) => P.ox + (lon - P.cx) * KX;
     const gy = (lat) => P.oy - (lat - P.cy) * KY;
