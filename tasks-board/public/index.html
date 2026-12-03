@@ -780,6 +780,39 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
 .tile.tbtn:hover { background: rgb(255 255 255 / .09); }
 .tile.tbtn.on { border-color: rgb(255 255 255 / .55); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
 .tile.tbtn:focus-visible { outline: 2px solid #8CC0FF; outline-offset: 2px; }
+/* map layer switch + water */
+.legend .lsw { display: inline-flex; padding: .15em; border-radius: 999px; background: rgb(255 255 255 / .06); margin-right: .2em; }
+.legend .lsw button { font: inherit; font-size: .84em; color: var(--ink2); background: none; border: 0; border-radius: 999px; padding: .3em .85em; cursor: pointer; }
+.legend .lsw button[aria-pressed="true"] { background: rgb(255 255 255 / .16); color: var(--ink); font-weight: 600; }
+.legend .lkeys { display: inline-flex; align-items: center; gap: .85em; }
+.legend i.arc { background: conic-gradient(var(--aqua, #19b5d6) 0 70%, rgb(255 255 255 / .2) 0); box-shadow: none; -webkit-mask: radial-gradient(circle, transparent 38%, #000 40%); mask: radial-gradient(circle, transparent 38%, #000 40%); width: .8em; height: .8em; }
+.na-r.wcrit { --c: var(--red); } .na-r.wcrit .na-w { color: #F2A2A2; }
+.na-r.wwarn { --c: var(--amber); } .na-r.wwarn .na-w { color: #E9C27C; }
+.na-r.wok { --c: var(--green); } .na-r.wok .na-w { color: #8FD3AE; }
+.na-r.wnr { --c: var(--ink3); } .na-r.wnr .na-w { color: var(--ink2); }
+.wtank { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: .9em; align-items: center; }
+.wtank .tk { position: relative; height: 6.2em; border-radius: .7em .7em .5em .5em; border: 1.5px solid rgb(255 255 255 / .28); background: rgb(255 255 255 / .04); overflow: hidden; }
+.wtank .tk i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--lv, 0%); background: linear-gradient(180deg, #4aa3f0, #1c6fc9 60%, #0a3f85); transition: height 1s cubic-bezier(.2,.7,.2,1); }
+.wtank .tk.low i { background: linear-gradient(180deg, #ee8080, #c23a3a 60%, #741414); }
+.wtank .tk b { position: absolute; inset: auto 0 .35em; text-align: center; font-size: .85em; font-weight: 700; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+.wplants { display: flex; flex-direction: column; gap: .45em; }
+.wprow { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr) auto; gap: .7em; align-items: center; font-size: .9em; }
+.wprow .bar { height: .55em; border-radius: 999px; background: rgb(255 255 255 / .08); overflow: hidden; }
+.wprow .bar i { display: block; height: 100%; width: var(--w, 0%); background: #4aa3f0; border-radius: 999px; }
+.wprow.down .bar i { background: var(--red); }
+.wprow .v { color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wchart { width: 100%; height: auto; display: block; }
+.wchart .grid { stroke: rgb(255 255 255 / .08); } .wchart text { fill: var(--ink3); font-size: 10px; }
+.wchart .ln { fill: none; stroke-width: 2; }
+.wleg { display: flex; gap: 1em; font-size: .8em; color: var(--ink2); } .wleg span::before { content: ""; display: inline-block; width: .9em; height: 3px; border-radius: 2px; background: var(--c); margin-right: .4em; vertical-align: middle; }
+.wsec { display: flex; flex-direction: column; gap: .6em; padding: .8em .9em; border-radius: var(--r-sm, .7em); background: rgb(255 255 255 / .03); border: 1px solid var(--line); }
+.wsec h3 { margin: 0; font-size: .8em; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+.wflag { font-size: .9em; padding: .4em .6em; border-radius: .5em; background: rgb(214 154 45 / .12); border-left: 3px solid var(--amber); }
+.wflag.critical { background: rgb(219 95 95 / .12); border-left-color: var(--red); }
+.wdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19em), 1fr)); gap: .8em; align-content: start; overflow: auto; min-height: 0; }
+.wbtn { font: inherit; font-size: .85em; color: var(--ink); background: rgb(255 255 255 / .08); border: 1px solid var(--line); border-radius: 999px; padding: .35em .9em; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .3em; }
+.wbtn:hover { background: rgb(255 255 255 / .14); }
+.wempty { color: var(--ink2); line-height: 1.5; max-width: 38em; }
 </style>
 </head>
 <body>
@@ -849,10 +882,13 @@ body { margin: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); paddi
   <div class="rcol"><aside class="glass card side" id="side"></aside></div>
 
   <div class="legend glass" aria-label="Map key">
-    <span style="--c: var(--t-prog)"><i></i>Ongoing</span>
-    <span style="--c: var(--t-hold)"><i></i>On hold</span>
-    <span style="--c: var(--t-plan)"><i></i>Planned</span>
-    <span style="--c: var(--t-over)"><i></i>Overdue</span>
+    <span class="lsw" role="group" aria-label="Show on the map"><button type="button" data-layer="tasks" aria-pressed="true">Tasks</button><button type="button" data-layer="water" aria-pressed="false">Water</button></span>
+    <span class="lkeys" id="legend-keys">
+      <span style="--c: var(--t-prog)"><i></i>Ongoing</span>
+      <span style="--c: var(--t-hold)"><i></i>On hold</span>
+      <span style="--c: var(--t-plan)"><i></i>Planned</span>
+      <span style="--c: var(--t-over)"><i></i>Overdue</span>
+    </span>
   </div>
 
   <div class="zoom glass" aria-label="Map zoom">

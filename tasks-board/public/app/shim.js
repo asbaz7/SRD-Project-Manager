@@ -1,7 +1,7 @@
 // Small stand-in for the old dashboard runtime: datasets come from the board's own database,
 // calculations are recomputed whenever a dataset changes.
 (() => {
-  const src = { tasks: null, outages: null, team: null, islands: null, gensets: null };
+  const src = { tasks: null, outages: null, team: null, islands: null, gensets: null, water: null };
   const err = {};
   const calcs = new Map();
   const memo = new Map();

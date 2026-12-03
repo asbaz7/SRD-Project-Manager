@@ -44,6 +44,25 @@
     SCRD.set('gensets', data || []);
   };
   window.SCRD_reloadGensets = loadGensets;
+
+  // water: the islands' daily reports, stored once a day from the Fleet Manager's feed (last 31 days)
+  const loadWater = async () => {
+    if (!sb) return SCRD.fail('water', 'No data connection');
+    const dq = await sb.from('water_daily_days').select('date, not_reported').order('date', { ascending: false }).limit(31);
+    if (dq.error) { if (SCRD.get('water') == null) SCRD.fail('water', dq.error.message); return; }
+    const dates = (dq.data || []).map((d) => d.date).sort();
+    if (!dates.length) return SCRD.set('water', { days: [] });
+    const rq = await sb.from('water_daily_reports').select('date, island, raw').gte('date', dates[0]).order('date').limit(5000);
+    if (rq.error) { if (SCRD.get('water') == null) SCRD.fail('water', rq.error.message); return; }
+    const by = new Map(dates.map((d) => [d, []]));
+    for (const r of rq.data || []) if (by.has(r.date)) by.get(r.date).push(Object.assign({ plants: [], flags: [] }, r.raw, { island: r.island, date: r.date }));
+    const nr = new Map((dq.data || []).map((d) => [d.date, d.not_reported || []]));
+    SCRD.set('water', { days: dates.map((d) => ({ date: d, islands: by.get(d), not_reported: nr.get(d) || [] })) });
+  };
+  window.SCRD_reloadWater = loadWater;
+  loadWater();
+  setInterval(loadWater, 1800000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWater(); });
   loadGensets();
   setInterval(loadGensets, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadGensets(); });

@@ -249,6 +249,56 @@ dash.calc('genset_summary', {
   },
 });
 
+// ---------- water: the islands' daily reports from the Fleet Manager ----------
+const W_FLAG = { use_high: 'Possible leak', storage_low: 'Low storage', storage_falling: 'Storage falling', plant_down: 'Plant down', not_sent: 'Not sent' };
+// match the feed's spellings to the board's (e.g. "F. Bilehdhoo" = "F. Bileddhoo"); the atoll prefix keeps the two Omadhoos apart
+const wKey = (s) => { const m = String(s).match(/^\s*([A-Za-z]+)\.\s*(.*)$/); const a = m ? m[1].toLowerCase() : '', n = (m ? m[2] : String(s)).toLowerCase().replace(/[^a-z]/g, '')
+  .replace(/hdh/g, 'dh').replace(/ddh/g, 'dh').replace(/ffu/g, 'fu').replace(/aa/g, 'a').replace(/ee/g, 'e').replace(/oo/g, 'o').replace(/ii/g, 'i').replace(/dhr/g, 'dhar').replace(/rinbi/g, 'rinbu'); return a + '|' + n; };
+const wDays = (i) => (i && i.storage_m3 != null && Number(i.distribution_m3) > 0 ? Number(i.storage_m3) / Number(i.distribution_m3) : null);
+const wFull = (i) => (i && i.storage_m3 != null && Number(i.storage_capacity_m3) > 0 ? Math.max(0, Math.min(100, 100 * Number(i.storage_m3) / Number(i.storage_capacity_m3))) : null);
+const wSev = (i) => {
+  const d = wDays(i), flags = (i && i.flags) || [];
+  const crit = flags.some((f) => f.severity === 'critical') || (d != null && d < 3);
+  if (!flags.length && !(d != null && d < 3)) return { sev: 'ok', label: '', text: '' };
+  const f = flags.find((x) => x.severity === 'critical') || flags[0];
+  return { sev: crit ? 'crit' : 'warn', label: f ? (W_FLAG[f.flag] || f.flag) : 'Low storage', text: f ? (f.text || '') : 'under 3 days of water in storage' };
+};
+
+dash.calc('water_islands', {
+  inputs: ['water', 'islands'],
+  title: 'Water by island (latest day)',
+  description: 'Each map island with its latest daily water report: days of water left, tank level, status (critical, warning, normal), or no report.',
+  fn: (w, isl) => {
+    const days = (w && w.days) || [], day = days[days.length - 1];
+    if (!day) return [];
+    const byKey = new Map(isl.map((r) => [wKey(r.island), r.island]));
+    const rep = new Map(), nr = new Set();
+    for (const i of day.islands || []) { const b = byKey.get(wKey(i.island)); if (b) rep.set(b, i); }
+    for (const n of day.not_reported || []) { const b = byKey.get(wKey(n)); if (b) nr.add(b); }
+    return isl.map((r) => {
+      const i = rep.get(r.island) || null, s = i ? wSev(i) : { sev: '', label: '', text: '' };
+      return { island: r.island, atoll: r.atoll, date: day.date, has: !!i, nr: !i && nr.has(r.island), i, days: wDays(i), full: wFull(i), sev: s.sev, label: s.label, text: s.text,
+        feed_name: i ? i.island : '' };
+    });
+  },
+});
+
+dash.calc('water_summary', {
+  inputs: ['water_islands', 'water'],
+  title: 'Water totals (latest day)',
+  description: 'Islands reported, water produced and used, and how many need attention, for the latest day.',
+  fn: (wi, w) => {
+    const has = wi.filter((r) => r.has), days = (w && w.days) || [];
+    const day = days[days.length - 1];
+    return [{
+      date: day ? day.date : '', reported: day ? (day.islands || []).length : 0, expected: day ? (day.islands || []).length + (day.not_reported || []).length : 0,
+      produced: has.reduce((s, r) => s + (Number(r.i.production_m3) || 0), 0), used: has.reduce((s, r) => s + (Number(r.i.distribution_m3) || 0), 0),
+      crit: has.filter((r) => r.sev === 'crit').length, warn: has.filter((r) => r.sev === 'warn').length, ok: has.filter((r) => r.sev === 'ok').length,
+      nr: day ? (day.not_reported || []).length : 0, days: days.length,
+    }];
+  },
+});
+
 dash.calc('atoll_summary', {
   inputs: ['island_tasks', 'board'],
   title: 'Open tasks per atoll',
@@ -361,6 +411,41 @@ dash.calc('task_status', {
   };
   const unitS = (u) => String(u || '').replace(/ Services? Unit$| Unit$/, '').replace('Administration and Support', 'Admin & Support').replace('Water and Sewage', 'Water & Sewage');
   const hm = (lbl) => String(lbl).replace(/^.*?,\s*/, '');
+  // ---------- water ----------
+  const n0 = (v) => (v == null || v === '' || isNaN(Number(v)) ? '–' : Math.round(Number(v)).toLocaleString('en-GB'));
+  const fmtWDay = (d, long) => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' }) : '';
+  const W_CLS = { crit: 'wcrit', warn: 'wwarn', ok: 'wok' };
+  const wRow = (w) => {
+    const i = w.i;
+    if (!i) return naRow('wnr', 'No report', short(w.island), 'No water report for ' + fmtWDay(w.date), '', () => go({ kind: 'water', island: w.island }));
+    const plants = i.plants || [], run = plants.filter((p) => p.operable !== false).length;
+    const sub = [w.label || null, (w.full != null ? Math.round(w.full) + '% full' : null), n0(i.production_m3) + ' made / ' + n0(i.distribution_m3) + ' used m³', plants.length ? run + ' of ' + plants.length + ' plants' : null].filter(Boolean).join(' · ');
+    const d = naRow(W_CLS[w.sev] || 'wok', w.sev === 'crit' ? 'Critical' : w.sev === 'warn' ? 'Warning' : 'Normal', short(w.island), sub,
+      w.days != null ? w.days.toFixed(1) + ' d' : '', () => go({ kind: 'water', island: w.island }));
+    if (w.text) d.setAttribute('data-tip', w.island + '\n' + w.text);
+    return d;
+  };
+  const wHist = (island) => { const days = (SCRD.get('water') || {}).days || []; const k = wKey(island); return days.map((d) => ({ date: d.date, i: (d.islands || []).find((x) => wKey(x.island) === k) || null })); };
+  const wChart = (series, opt) => {
+    const W = 520, H = 150, L = 40, R = 44, T = 10, B = 22, n = series[0].values.length;
+    const all = series.flatMap((x) => x.values).filter((v) => v != null).concat(opt.cap ? [opt.cap] : []);
+    const max = Math.max(1, ...all) * 1.12, x = (k) => L + (W - L - R) * (n === 1 ? .5 : k / (n - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
+    const path = (vals) => { let d = '', pen = false; vals.forEach((v, k) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; }); return d; };
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'wchart'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', opt.label || '');
+    const add = (tag, at, txt) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
+    for (const f of [0, .5, 1]) { const t = Math.round(max / 1.12 * f); add('path', { class: 'grid', d: `M${L} ${y(t).toFixed(1)}H${W - R}` }); add('text', { x: L - 6, y: (y(t) + 4).toFixed(1), 'text-anchor': 'end' }, n0(t)); }
+    if (opt.cap) { add('path', { d: `M${L} ${y(opt.cap).toFixed(1)}H${W - R}`, stroke: 'rgba(255,255,255,.35)', 'stroke-dasharray': '4 4' }); add('text', { x: W - R + 5, y: (y(opt.cap) + 4).toFixed(1) }, 'full'); }
+    for (const sr of series) {
+      add('path', { class: 'ln', d: path(sr.values), stroke: sr.color });
+      let k = sr.values.length - 1; while (k >= 0 && sr.values[k] == null) k--;
+      if (k >= 0) { add('circle', { cx: x(k).toFixed(1), cy: y(sr.values[k]).toFixed(1), r: 3.5, fill: sr.color }); add('text', { x: (x(k) + 7).toFixed(1), y: (y(sr.values[k]) + 4).toFixed(1), style: 'fill:#e8eef5;font-weight:600' }, n0(sr.values[k])); }
+    }
+    add('text', { x: L, y: H - 5 }, opt.from || ''); add('text', { x: W - R, y: H - 5, 'text-anchor': 'end' }, opt.to || '');
+    return svg;
+  };
+  const wSec = (title, ...kids) => { const s = el('section', 'wsec'); s.append(el('h3', '', title), ...kids.filter(Boolean)); return s; };
+
   // ---------- gensets ----------
   const G_COL = { run: '--green', stby: '--t-prog', down: '--red', maint: '--amber', disc: '--ink3', unk: '--violet' };
   const G_CLS = { run: 'gok', stby: 'gstby', down: 'gdown', maint: 'gmaint', disc: 'goff', unk: 'goff' };
@@ -571,6 +656,20 @@ dash.calc('task_status', {
 
   // ---------- right panel ----------
   let view = { kind: 'list', tab: 'atolls' };
+  // what the map shows: tasks (default) or water
+  let layer = 'tasks';
+  const legendKeys = document.getElementById('legend-keys');
+  const KEYS = {
+    tasks: [['--t-prog', 'Ongoing'], ['--t-hold', 'On hold'], ['--t-plan', 'Planned'], ['--t-over', 'Overdue']],
+    water: [['--green', 'Normal'], ['--amber', 'Warning'], ['--red', 'Critical'], ['ring', 'No report'], ['arc', 'Ring = tank level']],
+  };
+  const drawLegend = () => {
+    document.querySelectorAll('.legend [data-layer]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === layer ? 'true' : 'false'));
+    if (!legendKeys) return;
+    legendKeys.replaceChildren(...KEYS[layer].map(([c, l]) => { const s = el('span'); const i = el('i', c === 'ring' ? 'ring' : c === 'arc' ? 'arc' : ''); if (c !== 'ring' && c !== 'arc') s.style.setProperty('--c', 'var(' + c + ')'); else if (c === 'ring') i.style.boxShadow = '0 0 0 2px rgb(255 255 255 / .55)'; s.append(i, document.createTextNode(l)); return s; }));
+  };
+  const setLayer = (l) => { if (l === layer) { if (l === 'water' && view.kind !== 'water') go({ kind: 'water' }); return; } layer = l; drawLegend(); go(l === 'water' ? { kind: 'water' } : { kind: 'list', tab: 'atolls' }); };
+  document.querySelectorAll('.legend [data-layer]').forEach((b) => b.addEventListener('click', () => setLayer(b.dataset.layer)));
   let idle = null;
   function go(v) {
     const was = view.kind;
@@ -579,7 +678,9 @@ dash.calc('task_status', {
     drawSide(true);
     animateMap();
     clearTimeout(idle);
-    if (v.kind !== 'list') idle = setTimeout(() => { zoom = 1; go({ kind: 'list', tab: 'atolls' }); }, 120000);
+    const home = layer === 'water' ? { kind: 'water' } : { kind: 'list', tab: 'atolls' };
+    if (!(v.kind === home.kind && !v.island && !v.atoll)) idle = setTimeout(() => { zoom = 1; go(home); }, 120000);
+    if (v.kind === 'water' && layer !== 'water') { layer = 'water'; drawLegend(); }
     if (was !== v.kind && MODE === 'narrow' && v.kind !== 'list') side.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'start' });
   }
 
@@ -733,6 +834,100 @@ dash.calc('task_status', {
         grid.appendChild(b);
       }
       parts.push(grid);
+    } else if (view.kind === 'water') {
+      const ws = dash.data('water_islands'), wl = ok('water_islands') || [], s = (ok('water_summary') || [{}])[0];
+      const panelLink = () => { const a = el('a', 'wbtn', 'Full water panel ›'); a.href = '/water.html'; a.target = '_blank'; a.rel = 'noopener'; return a; };
+      if (view.island) {
+        const w = wl.find((r) => r.island === view.island) || { island: view.island, date: s.date };
+        const i = w.i;
+        const top = topBar(short(view.island) + ' · water', (i ? (w.sev === 'crit' ? 'Critical' : w.sev === 'warn' ? 'Warning' : 'Normal') + (w.label ? ' · ' + w.label : '') + ' · ' : '') + fmtWDay(w.date, true), { label: w.atoll ? 'Water · ' + ({ AA: 'Alif Alif', ADh: 'Alif Dhaal', V: 'Vaavu', M: 'Meemu', F: 'Faafu', Dh: 'Dhaalu', Th: 'Thaa' }[w.atoll] || w.atoll) : 'Water', view: w.atoll ? { kind: 'water', atoll: w.atoll } : { kind: 'water' } });
+        const tb = el('button', 'wbtn', 'Island tasks ›'); tb.type = 'button'; tb.addEventListener('click', () => go({ kind: 'island', island: view.island }));
+        const acts = top.querySelector('.dacts') || el('div', 'dacts'); acts.prepend(tb); if (!acts.parentNode) top.firstChild.appendChild(acts);
+        parts.push(top);
+        if (!i) {
+          parts.push(el('p', 'wempty', w.nr ? 'This island has not sent its water report for ' + fmtWDay(w.date, true) + ' yet. Reports are due by 10:00; the board picks them up at 11:00.' : 'No water reports from this island in the Fleet Manager.'));
+        } else {
+          const made = Number(i.production_m3), used = Number(i.distribution_m3), net = (i.production_m3 != null && i.distribution_m3 != null) ? made - used : null;
+          const cap = (i.plants || []).reduce((t, p) => t + (Number(p.capacity_tpd) || 0), 0);
+          const tiles = el('div', 'tiles');
+          tiles.append(tile(w.days != null ? w.days.toFixed(1) : '–', 'Days of water left', w.days != null && w.days < 3 ? 'bad' : w.days != null && w.days < 5 ? 'hold' : 'good'),
+            tile(w.full != null ? Math.round(w.full) + '%' : '–', 'Tank level · ' + n0(i.storage_m3) + ' of ' + n0(i.storage_capacity_m3) + ' m³'),
+            tile(n0(i.production_m3), 'Produced m³', 'prog'), tile(n0(i.distribution_m3), 'Used m³'),
+            tile(net == null ? '–' : (net < 0 ? '−' : '+') + n0(Math.abs(net)), 'Balance m³', net != null && net < 0 ? 'hold' : 'good'),
+            tile(cap && i.production_m3 != null ? Math.round(100 * made / cap) + '%' : '–', 'Plant capacity in use'),
+            tile(i.electricity_kwh != null && made ? (Number(i.electricity_kwh) / made).toFixed(1) : '–', 'kWh per m³'));
+          parts.push(tiles);
+          const grid = el('div', 'wdgrid');
+          const tk = el('div', 'wtank'); const t = el('div', 'tk' + (w.days != null && w.days < 3 ? ' low' : '')); const lv = el('i'); t.append(lv, el('b', '', w.full != null ? Math.round(w.full) + '%' : '–'));
+          requestAnimationFrame(() => requestAnimationFrame(() => lv.style.setProperty('--lv', (w.full || 0) + '%')));
+          const tx = el('div'); tx.append(el('div', '', n0(i.storage_m3) + ' m³ in storage'), el('div', 'quiet', 'Tank size ' + n0(i.storage_capacity_m3) + ' m³'), el('div', 'quiet', 'At ' + n0(i.distribution_m3) + ' m³ a day, that lasts ' + (w.days != null ? w.days.toFixed(1) + ' days' : '–')));
+          tk.append(t, tx);
+          grid.appendChild(wSec('Storage', tk));
+          if ((i.flags || []).length) grid.appendChild(wSec('Alerts', ...(i.flags || []).map((f) => { const d = el('div', 'wflag' + (f.severity === 'critical' ? ' critical' : '')); d.append(el('b', '', (W_FLAG[f.flag] || f.flag) + ': '), document.createTextNode(f.text || '')); return d; })));
+          if ((i.plants || []).length) {
+            const box = el('div', 'wplants');
+            for (const p of i.plants) {
+              const r = el('div', 'wprow' + (p.operable === false ? ' down' : '')); const bar = el('div', 'bar'); const bi = el('i');
+              const pc = p.capacity_tpd ? Math.max(0, Math.min(100, 100 * (Number(p.produced_m3) || 0) / Number(p.capacity_tpd))) : 0;
+              bi.style.setProperty('--w', pc + '%'); bar.appendChild(bi);
+              r.append(el('span', '', (p.operable === false ? '● ' : '') + p.name), bar, el('span', 'v', p.operable === false ? 'Down' : n0(p.produced_m3) + (p.capacity_tpd ? ' / ' + n0(p.capacity_tpd) : '') + ' m³' + (p.running ? ' · ' + p.running + ' h' : '')));
+              if (p.operable === false) r.firstChild.style.color = '#F2A2A2';
+              box.appendChild(r);
+            }
+            grid.appendChild(wSec('RO plants · output against capacity', box));
+          }
+          const hist = wHist(view.island);
+          if (hist.filter((h) => h.i).length > 1) {
+            const fr = fmtWDay(hist[0].date), to = fmtWDay(hist[hist.length - 1].date);
+            const lg = el('div', 'wleg'); const a1 = el('span', '', 'Produced'); a1.style.setProperty('--c', '#4aa3f0'); const a2 = el('span', '', 'Used'); a2.style.setProperty('--c', '#3BA46E'); lg.append(a1, a2);
+            grid.appendChild(wSec('Produced and used · last ' + hist.length + ' days', lg, wChart([{ color: '#4aa3f0', values: hist.map((h) => h.i ? h.i.production_m3 : null) }, { color: '#3BA46E', values: hist.map((h) => h.i ? h.i.distribution_m3 : null) }], { from: fr, to, label: 'Produced and used per day' })));
+            grid.appendChild(wSec('Water in storage · last ' + hist.length + ' days', wChart([{ color: '#4aa3f0', values: hist.map((h) => h.i ? h.i.storage_m3 : null) }], { cap: Number(i.storage_capacity_m3) || null, from: fr, to, label: 'Water in storage per day' })));
+          }
+          parts.push(grid);
+        }
+      } else {
+        const ao = view.atoll || null;
+        const AN = { AA: 'Alif Alif', ADh: 'Alif Dhaal', V: 'Vaavu', M: 'Meemu', F: 'Faafu', Dh: 'Dhaalu', Th: 'Thaa' };
+        const rows = wl.filter((w) => (w.has || w.nr) && (!ao || w.atoll === ao));
+        const top = topBar(ao ? 'Water · ' + AN[ao] : 'Water', s.date ? 'Island daily reports · ' + fmtWDay(s.date, true) : 'Island daily reports', ao ? { label: 'All atolls', view: { kind: 'water' } } : null);
+        const acts = top.querySelector('.dacts') || el('div', 'dacts'); acts.prepend(panelLink()); if (!acts.parentNode) top.firstChild.appendChild(acts);
+        parts.push(top);
+        if (ws.status !== 'ok' || !s.date) {
+          parts.push(el('p', 'wempty', ws.status === 'loading' ? 'Loading water reports…' : ws.status === 'error' ? 'Could not load the water reports.' : 'No water reports stored yet. They are fetched from the Fleet Manager every day at 11:00.'));
+        } else {
+          const has = rows.filter((w) => w.has), attn = has.filter((w) => w.sev !== 'ok').sort((a, b) => (a.sev === b.sev ? (a.days ?? 99) - (b.days ?? 99) : a.sev === 'crit' ? -1 : 1));
+          const prod = has.reduce((t, w) => t + (Number(w.i.production_m3) || 0), 0), used = has.reduce((t, w) => t + (Number(w.i.distribution_m3) || 0), 0);
+          const nr = rows.filter((w) => w.nr).length;
+          const tiles = el('div', 'tiles');
+          const ft = (key, v, label, cls) => { const t = tile(v, label, cls); if (key) { t.classList.add('tbtn'); if (view.wfilter === key) t.classList.add('on'); t.setAttribute('role', 'button'); t.tabIndex = 0; const act = () => go(Object.assign({ kind: 'water' }, ao ? { atoll: ao } : {}, view.wfilter === key ? {} : { wfilter: key })); t.addEventListener('click', act); t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } }); } return t; };
+          tiles.append(ft('', has.length + (nr ? ' of ' + (has.length + nr) : ''), 'Islands reported'), ft('', n0(prod), 'Produced m³', 'prog'), ft('', n0(used), 'Used m³'),
+            ft('crit', attn.filter((w) => w.sev === 'crit').length, 'Critical', attn.some((w) => w.sev === 'crit') ? 'bad' : 'good'), ft('warn', attn.filter((w) => w.sev === 'warn').length, 'Warning', attn.some((w) => w.sev === 'warn') ? 'hold' : ''),
+            ft('ok', has.length - attn.length, 'Normal', 'good'), ft('nr', nr, 'No report'));
+          parts.push(tiles);
+          const shown = view.wfilter ? rows.filter((w) => (view.wfilter === 'nr' ? w.nr : w.has && w.sev === view.wfilter)) : null;
+          const grid = el('div', 'dgrid');
+          if (shown) {
+            const b = el('div', 'iblock'); b.appendChild(el('div', 'ihead', '')).append(el('b', '', { crit: 'Critical', warn: 'Warning', ok: 'Normal', nr: 'No report' }[view.wfilter]), el('span', '', shown.length + ' island' + (shown.length === 1 ? '' : 's')));
+            shown.sort((a, b) => (a.days ?? 99) - (b.days ?? 99)).forEach((w) => b.appendChild(wRow(w))); if (!shown.length) b.appendChild(el('p', 'quiet', 'None.')); grid.appendChild(b);
+          } else {
+            if (!ao) { const b = el('div', 'iblock wide'); b.appendChild(el('div', 'ihead')).append(el('b', '', attn.length ? attn.length + (attn.length === 1 ? ' island needs' : ' islands need') + ' attention' : 'All reporting islands are normal'), el('span', '', 'worst first'));
+              attn.forEach((w) => b.appendChild(wRow(w))); if (!attn.length) b.appendChild(el('div', 'okline', 'No leaks, low storage or plants down in the latest reports')); grid.appendChild(b); }
+            for (const a of ['AA', 'ADh', 'V', 'M', 'F', 'Dh', 'Th']) {
+              if (ao && a !== ao) continue;
+              const rs = rows.filter((w) => w.atoll === a); if (!rs.length) continue;
+              const b = el('div', 'iblock'); const hb = el('button', 'ihead'); hb.type = 'button';
+              const bad = rs.filter((w) => w.sev === 'crit' || w.sev === 'warn').length;
+              hb.append(el('b', '', a + ' · ' + AN[a]), el('span', bad ? 'gdn' : '', (bad ? bad + ' need attention · ' : '') + rs.filter((w) => w.has).length + ' reported'));
+              if (!ao) hb.addEventListener('click', () => go({ kind: 'water', atoll: a }));
+              b.appendChild(hb);
+              rs.sort((x, y) => (x.has - y.has) * -1 || ({ crit: 0, warn: 1, ok: 2 }[x.sev] ?? 3) - ({ crit: 0, warn: 1, ok: 2 }[y.sev] ?? 3) || (x.days ?? 99) - (y.days ?? 99)).forEach((w) => b.appendChild(wRow(w)));
+              grid.appendChild(b);
+            }
+          }
+          parts.push(grid);
+          parts.push(el('p', 'quiet', 'From the islands\' daily production reports in the STELCO South Central Fleet Manager, fetched each day at 11:00. Days of water left = storage ÷ that day\'s use; red is under 3 days. The ring around each island on the map shows how full its storage is.'));
+        }
+      }
     } else if (view.kind === 'gensets') {
       const all = ok('genset_list') || [], s = (ok('genset_summary') || [{}])[0];
       // tap a tile to show only those gensets; tap it again (or All) to clear
@@ -885,6 +1080,13 @@ dash.calc('task_status', {
       const od = (g) => g.tasks.filter((t) => t.state === 'overdue').length;
       groups.sort((x, y) => (od(y) - od(x)) || y.tasks.length - x.tasks.length);
       if (view.kind === 'island') {
+        const w = (ok('water_islands') || []).find((r) => r.island === view.island);
+        if (w && (w.has || w.nr)) {
+          const b = el('div', 'iblock wide'); const hb = el('button', 'ihead'); hb.type = 'button';
+          hb.append(el('b', '', 'Water'), el('span', w.sev === 'crit' ? 'gdn' : '', fmtWDay(w.date) + ' · tap for details'));
+          hb.addEventListener('click', () => go({ kind: 'water', island: view.island }));
+          b.append(hb, wRow(w)); grid.appendChild(b);
+        }
         const gs = (ok('genset_list') || []).filter((g) => g.island === view.island).sort((x, y) => gRank(x) - gRank(y));
         if (gs.length) {
           const b = el('div', 'iblock gblock wide' + (gs.some((g) => g.state === 'down') ? ' is-off' : ''));
@@ -943,7 +1145,7 @@ dash.calc('task_status', {
     const rw = detail ? 0.6 * W : 29 * fs;
     return { x0: x0 + fs * 0.6, x1: W - edge - rw - gap - fs * 0.6, y0: top + fs * 0.4, y1: H - edge - 3 * fs };
   };
-  const focusOf = (islands) => view.kind === 'atoll' ? view.atoll : view.kind === 'island' ? (islands.find((r) => r.island === view.island) || {}).atoll : null;
+  const focusOf = (islands) => view.kind === 'atoll' ? view.atoll : (view.kind === 'island' || (view.kind === 'water' && view.island)) ? (islands.find((r) => r.island === view.island) || {}).atoll : view.kind === 'water' && view.atoll ? view.atoll : null;
   const target = () => {
     const islands = ok('island_tasks'); if (!islands) return null;
     const W = mapBox.clientWidth, H = mapBox.clientHeight, fs = fsNow();
@@ -983,12 +1185,15 @@ dash.calc('task_status', {
     const W = mapBox.clientWidth, H = mapBox.clientHeight;
     if (W < 50 || H < 50) return;
     const fs = fsNow();
-    const islands = it.data, atolls = at.data.filter((a) => a.atoll !== 'Office');
+    const atolls = at.data.filter((a) => a.atoll !== 'Office');
+    const WM = layer === 'water' ? new Map((ok('water_islands') || []).map((r) => [r.island, r])) : null;
+    // in the water layer an island is "shown" when it reported or was expected to report
+    const islands = WM ? it.data.map((r) => { const w = WM.get(r.island); return Object.assign({}, r, { open: w && (w.has || w.nr) ? 1 : 0, overdue: w && w.sev === 'crit' ? 1 : 0, power_off: 0, _w: w || null }); }) : it.data;
     const fa = focusOf(islands);
-    const selIsland = view.kind === 'island' ? view.island : null;
+    const selIsland = view.kind === 'island' || view.kind === 'water' ? view.island || null : null;
     const brd = ok('board') || [];
-    const sel = view.kind === 'unit' || view.kind === 'status' ? new Set(brd.filter((t) => (view.kind === 'status' && view.status === 'Completed') ? t.state === 'done' : t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
-    const pw = view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island))
+    const sel = !WM && (view.kind === 'unit' || view.kind === 'status') ? new Set(brd.filter((t) => (view.kind === 'status' && view.status === 'Completed') ? t.state === 'done' : t.state !== 'done' && (view.kind === 'unit' ? t.unit === view.unit : view.status === 'Overdue' ? t.state === 'overdue' : t.status === view.status)).map((t) => t.island)) : null;
+    const pw = WM ? (view.kind === 'water' && view.wfilter ? new Set([...WM.values()].filter((w) => view.wfilter === 'nr' ? w.nr : w.has && w.sev === view.wfilter).map((w) => w.island)) : null) : view.kind === 'power' ? new Set((ok('outage_list') || []).filter((o) => o.state !== 'Restored').map((o) => o.island))
       : view.kind === 'gensets' ? new Set((ok('genset_list') || []).filter((g) => ({ run: g.state === 'run', down: g.state === 'down', maint: g.state === 'maint', disc: g.state === 'disc', major: g.fault === 'major', overhaul: g.needs_overhaul })[view.gfilter] ?? (g.state === 'down' || g.state === 'maint')).map((g) => g.island)) : null;
     const KX = P.kx || P.k, KY = P.ky || P.k;
     const gx = (lon) => P.ox + (lon - P.cx) * KX;
@@ -1102,8 +1307,10 @@ dash.calc('task_status', {
       const sh = shapes.get(a.atoll); if (!sh) continue;
       const { outer, d, dExtra, clip, cutY, cxh, cyh } = sh;
       const cn = counts[a.atoll] || { prog: 0, hold: 0, not: 0, over: 0 };
-      const status = a.power_off ? 'off' : cn.over ? 'over' : cn.hold ? 'hold' : 'ok';
-      const c = css(status === 'off' ? '--red' : status === 'over' ? '--t-over' : status === 'hold' ? '--t-hold' : '--green');
+      const wa = WM ? [...WM.values()].filter((w) => w.atoll === a.atoll) : null;
+      const wrep = wa ? wa.filter((w) => w.has).length : 0, wcrit = wa ? wa.filter((w) => w.sev === 'crit').length : 0, wwarn = wa ? wa.filter((w) => w.sev === 'warn').length : 0, wnr = wa ? wa.filter((w) => w.nr).length : 0;
+      const status = WM ? (wcrit ? 'over' : wwarn ? 'hold' : 'ok') : a.power_off ? 'off' : cn.over ? 'over' : cn.hold ? 'hold' : 'ok';
+      const c = css(WM ? (wcrit ? '--red' : wwarn ? '--amber' : '--green') : status === 'off' ? '--red' : status === 'over' ? '--t-over' : status === 'hold' ? '--t-hold' : '--green');
       const dim = (fa && fa !== a.atoll) || (sel && !islands.some((r) => r.atoll === a.atoll && sel.has(r.island))) || (pw && !islands.some((r) => r.atoll === a.atoll && pw.has(r.island)));
       const on = fa === a.atoll;
       const g = gH.append('g').attr('class', 'hullg' + (on ? ' on' : '')).attr('opacity', dim ? 0.3 : 1).on('click', (ev) => { ev.stopPropagation(); zoom = 1; go({ kind: 'atoll', atoll: a.atoll }); });
@@ -1125,16 +1332,21 @@ dash.calc('task_status', {
       const xs = outer.length ? outer.map((p) => p[0]) : [cxh], ys = outer.length ? outer.map((p) => p[1]) : [cyh];
       const maxX = d3.max(xs), minX = d3.min(xs), midY = (d3.min(ys) + d3.max(ys)) / 2;
       const lab = gL.append('g').attr('class', 'a-lab').attr('opacity', dim ? 0.4 : 1).on('click', (ev) => { ev.stopPropagation(); zoom = 1; go({ kind: 'atoll', atoll: a.atoll }); });
-      lab.attr('data-tip', a.atoll_name + ' atoll\n' + cn.prog + ' ongoing, ' + cn.hold + ' on hold, ' + cn.over + ' overdue\n' + a.islands_with_tasks + ' of ' + a.islands + ' islands have open tasks' + (a.power_off ? '\n' + a.power_off + ' island without power' : '') + '\nTap to open');
+      if (WM) lab.on('click', (ev) => { ev.stopPropagation(); zoom = 1; go({ kind: 'water', atoll: a.atoll }); });
+      lab.attr('data-tip', WM ? a.atoll_name + ' atoll · water\n' + wrep + ' reported' + (wnr ? ', ' + wnr + ' no report' : '') + '\n' + (wcrit + wwarn ? (wcrit ? wcrit + ' critical' : '') + (wcrit && wwarn ? ', ' : '') + (wwarn ? wwarn + ' warning' : '') : 'All normal') + '\nTap to open' : a.atoll_name + ' atoll\n' + cn.prog + ' ongoing, ' + cn.hold + ' on hold, ' + cn.over + ' overdue\n' + a.islands_with_tasks + ' of ' + a.islands + ' islands have open tasks' + (a.power_off ? '\n' + a.power_off + ' island without power' : '') + '\nTap to open');
       const t1 = lab.append('text').attr('class', 'a-code').attr('font-size', fs * 1.2);
       t1.append('tspan').text(a.atoll);
       const small = W < 700;
       if (!small) t1.append('tspan').attr('class', 'a-name').attr('dx', fs * 0.35).text(a.atoll_name);
       const t2 = lab.append('text').attr('class', 'a-sub').attr('font-size', fs * 0.88);
-      if (!small) t2.append('tspan').text(a.open ? a.open + ' open' : 'No open tasks');
-      if (!small && cn.hold) t2.append('tspan').attr('class', 'hl').text(' · ' + cn.hold + (small ? ' hold' : ' on hold'));
-      if (!small && cn.over) t2.append('tspan').attr('class', 'ov').text(' · ' + cn.over + ' overdue');
-      if (!small && a.power_off) t2.append('tspan').attr('class', 'ov').text(small ? ' · off' : ' · power off');
+      if (WM) {
+        if (!small) t2.append('tspan').text(wrep ? wrep + ' reported' : wnr ? 'No reports' : 'No water reports');
+        if (!small && wcrit) t2.append('tspan').attr('class', 'ov').text(' · ' + wcrit + ' critical');
+        if (!small && wwarn) t2.append('tspan').attr('class', 'hl').text(' · ' + wwarn + ' warning');
+      } else if (!small) t2.append('tspan').text(a.open ? a.open + ' open' : 'No open tasks');
+      if (!WM && !small && cn.hold) t2.append('tspan').attr('class', 'hl').text(' · ' + cn.hold + (small ? ' hold' : ' on hold'));
+      if (!WM && !small && cn.over) t2.append('tspan').attr('class', 'ov').text(' · ' + cn.over + ' overdue');
+      if (!WM && !small && a.power_off) t2.append('tspan').attr('class', 'ov').text(small ? ' · off' : ' · power off');
       const dot = lab.append('rect').attr('width', fs * 0.42).attr('height', fs * 0.42).attr('rx', 2).attr('fill', c);
       const w = Math.max(t1.node().getComputedTextLength() + fs * 0.95, (small ? 0 : t2.node().getComputedTextLength())) + 8, hh = small ? fs * 2.1 : fs * 2.9;
       const sides = [];
@@ -1167,6 +1379,31 @@ dash.calc('task_status', {
       const dim = (fa && fa !== r.atoll) || (sel && !sel.has(r.island)) || (pw && !pw.has(r.island));
       const g = gD.append('g').attr('opacity', dim ? 0.25 : 1);
       if (Math.hypot(x - tx, y - ty) > 2) g.append('line').attr('x1', tx).attr('y1', ty).attr('x2', x).attr('y2', y).attr('stroke', 'rgba(232,238,245,.35)').attr('stroke-width', 1);
+      if (WM && !(r._w && (r._w.has || r._w.nr))) { g.append('circle').attr('cx', x).attr('cy', y).attr('r', rQuiet * 0.85).attr('fill', 'rgba(205,216,228,.5)').attr('data-tip', r.island + '\nNo water reports from this island'); continue; }
+      if (WM && r._w) {
+        const w = r._w;
+        if (w.nr) {
+          g.append('circle').attr('cx', x).attr('cy', y).attr('r', rTask * 0.62).attr('fill', 'none').attr('stroke', 'rgba(232,238,245,.7)').attr('stroke-width', 2).attr('stroke-dasharray', '3 2');
+        } else {
+          const c = css(w.sev === 'crit' ? '--red' : w.sev === 'warn' ? '--amber' : '--green');
+          const R = rTask * 1.05;
+          g.append('circle').attr('cx', x).attr('cy', y).attr('r', R).attr('fill', 'none').attr('stroke', 'rgba(255,255,255,.16)').attr('stroke-width', fs * 0.2);
+          if (w.full != null && w.full > 0) g.append('path').attr('transform', `translate(${x},${y})`).attr('fill', w.days != null && w.days < 3 ? css('--red') : '#4aa3f0')
+            .attr('d', d3.arc().innerRadius(R - fs * 0.1).outerRadius(R + fs * 0.1).startAngle(0).endAngle(2 * Math.PI * Math.min(1, w.full / 100)).cornerRadius(fs * 0.1)());
+          g.append('circle').attr('cx', x).attr('cy', y).attr('r', rTask * 0.72).attr('fill', c).attr('stroke', '#0F141B').attr('stroke-width', 2);
+          if (w.sev === 'crit') g.append('circle').attr('class', 'ring').attr('cx', x).attr('cy', y).attr('r', R + fs * 0.3).attr('fill', 'none').attr('stroke', css('--red')).attr('stroke-width', 1.5);
+          if (w.days != null) g.append('text').attr('class', 'badge').attr('x', x).attr('y', y).attr('dy', '0.35em').attr('text-anchor', 'middle').attr('font-size', fs * 0.62).text(w.days >= 10 ? Math.round(w.days) : w.days.toFixed(1));
+        }
+        if (selIsland === r.island) g.append('circle').attr('cx', x).attr('cy', y).attr('r', fs * 1.15).attr('fill', 'none').attr('stroke', '#fff').attr('stroke-width', 2);
+        const i = w.i;
+        g.append('circle').attr('class', 'hit').attr('cx', x).attr('cy', y).attr('r', fs * 1.05).attr('fill', 'transparent')
+          .attr('data-tip', w.nr ? r.island + '\nNo water report for ' + fmtWDay(w.date) + '\nTap to open'
+            : r.island + ' · ' + (w.sev === 'crit' ? 'Critical' : w.sev === 'warn' ? 'Warning' : 'Normal') + (w.label ? ' · ' + w.label : '')
+              + '\nDays of water left: ' + (w.days != null ? w.days.toFixed(1) : '–') + '\nStorage: ' + (w.full != null ? Math.round(w.full) + '% · ' : '') + n0(i.storage_m3) + ' m³'
+              + '\nProduced / used: ' + n0(i.production_m3) + ' / ' + n0(i.distribution_m3) + ' m³\nTap for details')
+          .on('click', (ev) => { ev.stopPropagation(); go({ kind: 'water', island: r.island }); });
+        continue;
+      }
       if (r.power_off) {
         g.append('circle').attr('cx', x).attr('cy', y).attr('r', rTask + fs * 0.32).attr('fill', 'none').attr('stroke', css('--red')).attr('stroke-width', 2.25);
         g.append('circle').attr('class', 'ring').attr('cx', x).attr('cy', y).attr('r', rTask + fs * 0.32).attr('fill', 'none').attr('stroke', css('--red')).attr('stroke-width', 1.5);
@@ -1239,7 +1476,7 @@ dash.calc('task_status', {
   const render = () => {
     size();
     ['summary', 'outage_summary', 'team_summary', 'task_status'].forEach(fill);
-    drawPower(); drawTasks(); drawGensets(); drawTeam(); drawSide(false);
+    drawPower(); drawTasks(); drawGensets(); drawTeam(); drawLegend(); drawSide(false);
     cancelAnimationFrame(anim); cur = target(); drawMapAt(cur, true);
   };
   let rz = null;
