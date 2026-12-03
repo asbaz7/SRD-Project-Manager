@@ -836,7 +836,7 @@ dash.calc('task_status', {
       parts.push(grid);
     } else if (view.kind === 'water') {
       const ws = dash.data('water_islands'), wl = ok('water_islands') || [], s = (ok('water_summary') || [{}])[0];
-      const panelLink = () => { const a = el('a', 'wbtn', 'Full water panel ›'); a.href = '/water.html'; a.target = '_blank'; a.rel = 'noopener'; return a; };
+      const panelLink = () => { const a = el('a', 'wbtn', 'Full water panel ›'); a.href = '/water'; a.target = '_blank'; a.rel = 'noopener'; return a; };
       if (view.island) {
         const w = wl.find((r) => r.island === view.island) || { island: view.island, date: s.date };
         const i = w.i;
