@@ -1,5 +1,5 @@
-// Water daily panel, from the Fleet Manager team's template (SRD water daily panel - template.html).
-// WaterPanel.render(el, feed, options) draws the attention list, island cards, map and TV mode.
+// Water daily panel, from the Fleet Manager team's template (SRD water daily panel - template.html, 4 Dec 2026).
+// WaterPanel.render(el, feed, options): attention list, island cards, map, detail panel and TV mode.
 /* ---------- WaterPanel: render(el, feed, options) ---------- */
 const WaterPanel = (() => {
   const ATOLLS = { AA: 'Alif Alif', ADh: 'Alif Dhaal', V: 'Vaavu', M: 'Meemu', F: 'Faafu', Dh: 'Dhaalu', Th: 'Thaa' };
@@ -17,40 +17,64 @@ const WaterPanel = (() => {
 
   // gradients and the tank's clip shape, shared by every tank on the page
   const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <linearGradient id="wp-g-water" x1="0" x2="1"><stop offset="0" stop-color="#0a3f85"/><stop offset=".25" stop-color="#1c6fc9"/><stop offset=".46" stop-color="#4aa3f0"/><stop offset=".7" stop-color="#1c6fc9"/><stop offset="1" stop-color="#08336c"/></linearGradient>
-    <linearGradient id="wp-g-water-low" x1="0" x2="1"><stop offset="0" stop-color="#741414"/><stop offset=".25" stop-color="#c23a3a"/><stop offset=".46" stop-color="#ee8080"/><stop offset=".7" stop-color="#c23a3a"/><stop offset="1" stop-color="#5e0f0f"/></linearGradient>
+    <linearGradient id="wp-g-water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fb7f5"/><stop offset=".35" stop-color="#2a86dd"/><stop offset="1" stop-color="#0c4f9e"/></linearGradient>
+    <linearGradient id="wp-g-water-low" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f59a8f"/><stop offset=".35" stop-color="#e05252"/><stop offset="1" stop-color="#9c1f1f"/></linearGradient>
     <linearGradient id="wp-g-surf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e0fc"/><stop offset="1" stop-color="#5aaaf0"/></linearGradient>
     <linearGradient id="wp-g-surf-low" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f9caca"/><stop offset="1" stop-color="#e88484"/></linearGradient>
     <linearGradient id="wp-g-steel" x1="0" x2="1"><stop offset="0" stop-color="#6c7889"/><stop offset=".2" stop-color="#c5cdd9"/><stop offset=".4" stop-color="#f3f6fa"/><stop offset=".65" stop-color="#bfc8d4"/><stop offset="1" stop-color="#626e80"/></linearGradient>
     <linearGradient id="wp-g-glass" x1="0" x2="1"><stop offset="0" stop-color="#8d9db2" stop-opacity=".62"/><stop offset=".3" stop-color="#dfe7f0" stop-opacity=".4"/><stop offset=".5" stop-color="#f4f7fb" stop-opacity=".32"/><stop offset=".75" stop-color="#c9d3df" stop-opacity=".42"/><stop offset="1" stop-color="#7f8fa5" stop-opacity=".66"/></linearGradient>
     <linearGradient id="wp-g-depth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>
+    <linearGradient id="wp-g-body" x1="0" x2="1"><stop offset="0" stop-color="#c7d2df" stop-opacity=".55"/><stop offset=".5" stop-color="#eef3f8" stop-opacity=".35"/><stop offset="1" stop-color="#b3c0cf" stop-opacity=".6"/></linearGradient>
+    <linearGradient id="wp-g-inner" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e9bad" stop-opacity=".55"/><stop offset="1" stop-color="#d9e1ea" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="wp-g-glass2" x1="0" x2="1"><stop offset="0" stop-color="#0b1e3a" stop-opacity=".22"/><stop offset=".12" stop-color="#fff" stop-opacity=".08"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset=".85" stop-color="#0b1e3a" stop-opacity=".08"/><stop offset="1" stop-color="#0b1e3a" stop-opacity=".3"/></linearGradient>
+    <linearGradient id="wp-g-cyl" x1="0" x2="1"><stop offset="0" stop-color="#0d4587"/><stop offset=".22" stop-color="#1f74cc"/><stop offset=".42" stop-color="#4da3ee"/><stop offset=".68" stop-color="#1f74cc"/><stop offset="1" stop-color="#0a3a75"/></linearGradient>
+    <linearGradient id="wp-g-cyl-low" x1="0" x2="1"><stop offset="0" stop-color="#7a1717"/><stop offset=".22" stop-color="#c53d3d"/><stop offset=".42" stop-color="#ec7f7f"/><stop offset=".68" stop-color="#c53d3d"/><stop offset="1" stop-color="#671212"/></linearGradient>
+    <linearGradient id="wp-g-roof" x1="0" x2="1"><stop offset="0" stop-color="#7f8b9c"/><stop offset=".3" stop-color="#d7dee7"/><stop offset=".48" stop-color="#f6f8fb"/><stop offset=".75" stop-color="#b9c3cf"/><stop offset="1" stop-color="#6d798a"/></linearGradient>
+    <clipPath id="wp-cclip"><circle cx="72" cy="72" r="60"/></clipPath>
     <clipPath id="wp-clip"><path d="M22 40V160A48 9 0 0 0 118 160V40Z"/></clipPath>
   </defs></svg>`;
   const hoop = y => `<path d="M22 ${y}A48 9 0 0 0 118 ${y}" fill="none" stroke="#56627a" stroke-width="2.6"/><path d="M22 ${y - 1.4}A48 9 0 0 0 118 ${y - 1.4}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".8"/>`;
+  // a bolted steel storage tank on a concrete base: domed roof with vent, steel hoops with bolts, ladder, inlet and
+  // outlet pipes; the wall is drawn clear so the water shows at its real level
   function tank(full, low, active) {
     const w = low ? '-low' : '', mark = low ? '#d83a3a' : '#1f74e0';
-    return `<svg class="wp-tanksvg" viewBox="-18 4 158 176" role="img" aria-label="Storage tank ${full.toFixed(0)}% full">
-      <ellipse cx="70" cy="171" rx="58" ry="6" fill="#000" opacity=".13"/>
-      <path d="M14 160h112v7a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z" fill="#8d98a8"/><path d="M14 160h112v2.5H14z" fill="#b6bfcc"/>
-      <path d="M22 40V160A48 9 0 0 0 118 160V40Z" fill="url(#wp-g-glass)"/>
+    const band = (y, h) => `<path d="M21 ${y}A49 9.2 0 0 0 119 ${y}V${y + h}A49 9.2 0 0 1 21 ${y + h}Z" fill="url(#wp-g-steel)" stroke="#4d596b" stroke-width=".6"/>` +
+      [30, 42, 56, 70, 84, 98, 110].map(x => { const t = (x - 70) / 49, yy = y + h / 2 + 9.2 * Math.sqrt(Math.max(0, 1 - t * t)); return `<circle cx="${x}" cy="${yy.toFixed(1)}" r=".9" fill="#3e4958"/>`; }).join('');
+    return `<svg class="wp-tanksvg" viewBox="-20 0 164 186" role="img" aria-label="Storage tank ${full.toFixed(0)}% full">
+      <ellipse cx="70" cy="176" rx="64" ry="7" fill="#0b1e3a" opacity=".14"/>
+      <path d="M10 163A60 10 0 0 0 130 163V171A60 10 0 0 1 10 171Z" fill="#9aa3ae"/><ellipse cx="70" cy="163" rx="60" ry="10" fill="#c4cbd4"/>
+      <path d="M22 40V160A48 9 0 0 0 118 160V40Z" fill="url(#wp-g-body)"/>
       <g clip-path="url(#wp-clip)"><g class="wp-wg" data-h="${full.toFixed(0)}">
-        <rect x="22" y="40" width="96" height="140" fill="url(#wp-g-water${w})"/>
+        <rect x="22" y="40" width="96" height="140" fill="url(#wp-g-cyl${w})"/>
         <rect x="22" y="40" width="96" height="140" fill="url(#wp-g-depth)"/>
-        <rect class="wp-sheen" x="-10" y="40" width="26" height="140" fill="#fff" opacity=".13" transform="skewX(-12)"/>
-        ${active ? '<circle class="wp-bub" cx="52" cy="40" r="1.8" fill="#fff"/><circle class="wp-bub b2" cx="74" cy="40" r="1.3" fill="#fff"/><circle class="wp-bub b3" cx="88" cy="40" r="2.1" fill="#fff"/>' : ''}
-        <ellipse class="wp-surf" cx="70" cy="40" rx="48" ry="9" fill="url(#wp-g-surf${w})" stroke="#fff" stroke-opacity=".6" stroke-width=".8"/>
+        ${active ? '<circle class="wp-bub" cx="50" cy="40" r="1.6" fill="#fff"/><circle class="wp-bub b2" cx="74" cy="40" r="1.2" fill="#fff"/><circle class="wp-bub b3" cx="90" cy="40" r="1.9" fill="#fff"/>' : ''}
+        <ellipse class="wp-surf" cx="70" cy="40" rx="48" ry="9" fill="url(#wp-g-surf${w})" stroke="#fff" stroke-opacity=".7" stroke-width=".8"/>
       </g></g>
-      <rect x="30" y="46" width="9" height="108" rx="4.5" fill="#fff" opacity=".26"/><rect x="43" y="46" width="3" height="108" rx="1.5" fill="#fff" opacity=".16"/>
-      <path d="M22 40V160M118 40V160" stroke="#56627a" stroke-width="1.6"/>
-      ${hoop(80)}${hoop(120)}${hoop(160)}
-      <path d="M19 40Q70 8 121 40A51 9.6 0 0 1 19 40Z" fill="url(#wp-g-steel)" stroke="#56627a" stroke-width="1.2"/>
-      <path d="M19 40A51 9.6 0 0 0 121 40" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width=".9"/>
-      <rect x="65" y="14" width="10" height="9" fill="#9aa5b5" stroke="#56627a" stroke-width="1"/><ellipse cx="70" cy="14" rx="8" ry="2.6" fill="#c9d1dc" stroke="#56627a" stroke-width="1"/>
-      <g stroke="#4c586b" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M100 34V166M110 37V166"/><path d="M100 48h10M100 60h10M100 72h10M100 84h10M100 96h10M100 108h10M100 120h10M100 132h10M100 144h10M100 156h10" stroke-width="1.1"/></g>
-      <rect x="118" y="147" width="13" height="7" fill="url(#wp-g-steel)" stroke="#56627a" stroke-width=".9"/><rect x="130" y="143.500" width="3.5" height="14" rx="1" fill="#7c8899"/>
-      <g stroke="var(--muted)" stroke-width="1"><path d="M10 40V160"/><path d="M5 40h5M7 70h3M5 100h5M7 130h3M5 160h5"/></g>
-      <text x="2" y="43" text-anchor="end">100</text><text x="2" y="103" text-anchor="end">50</text><text x="2" y="163" text-anchor="end">0%</text>
-      <path class="wp-ptr" data-h="${full.toFixed(0)}" d="M11 40l8-5v10z" fill="${mark}"/>
+      <path d="M22 40V160A48 9 0 0 0 118 160V40Z" fill="url(#wp-g-glass2)"/>
+      <g stroke="#5b677a" stroke-opacity=".35" stroke-width=".7"><path d="M46 47V165M70 49V169M94 47V165"/></g>
+      <rect x="28" y="50" width="8" height="104" rx="4" fill="#fff" opacity=".3"/><rect x="39.500" y="54" width="2.4" height="96" rx="1.2" fill="#fff" opacity=".18"/>
+      ${band(78, 4)}${band(118, 4)}${band(156, 6)}
+      <!-- inlet from the roof side -->
+      <path d="M-6 30H14a6 6 0 0 1 6 6V44" fill="none" stroke="#56627a" stroke-width="6.5" stroke-linecap="round"/><path d="M-6 30H14a6 6 0 0 1 6 6V44" fill="none" stroke="url(#wp-g-steel)" stroke-width="4.6" stroke-linecap="round"/>
+      <rect x="-9" y="24.500" width="4" height="11" rx="1" fill="#7c8899"/>
+      <!-- roof -->
+      <path d="M18 40Q70 12 122 40A52 10 0 0 1 18 40Z" fill="url(#wp-g-roof)" stroke="#4d596b" stroke-width=".9"/>
+      <g stroke="#4d596b" stroke-opacity=".45" stroke-width=".7" fill="none"><path d="M70 24L34 46M70 24L52 49.500M70 24V50M70 24L88 49.500M70 24L106 46"/></g>
+      <path d="M18 40A52 10 0 0 0 122 40" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1"/>
+      <path d="M18 40A52 10 0 0 0 122 40V43.500A52 10 0 0 1 18 43.500Z" fill="url(#wp-g-steel)" stroke="#4d596b" stroke-width=".6"/>
+      <rect x="64" y="15" width="12" height="10" fill="url(#wp-g-steel)" stroke="#4d596b" stroke-width=".8"/><ellipse cx="70" cy="15" rx="9.500" ry="3" fill="#d5dce5" stroke="#4d596b" stroke-width=".8"/>
+      <!-- ladder -->
+      <g fill="none" stroke-linecap="round"><path d="M98 33V170M108 35.500V168" stroke="#3f4a5a" stroke-width="1.7"/>
+        <path d="M98 46h10M98 56h10M98 66h10M98 76h10M98 86h10M98 96h10M98 106h10M98 116h10M98 126h10M98 136h10M98 146h10M98 156h10" stroke="#3f4a5a" stroke-width="1.1"/>
+        <path d="M98 33q0 -7 5 -7t5 7" stroke="#3f4a5a" stroke-width="1.4"/></g>
+      <!-- outlet with valve -->
+      <rect x="118" y="146" width="20" height="7" fill="url(#wp-g-steel)" stroke="#4d596b" stroke-width=".7"/>
+      <path d="M124 144.500l8 10v-10l-8 10z" fill="#c23a3a" stroke="#7d1f1f" stroke-width=".6"/><path d="M128 144.500V139M124 139h8" stroke="#56627a" stroke-width="1.4" stroke-linecap="round"/>
+      <rect x="137" y="142.500" width="3.500" height="14" rx="1" fill="#7c8899"/>
+      <!-- level scale -->
+      <g stroke="var(--muted)" stroke-width="1"><path d="M8 40V160"/><path d="M3 40h5M5 70h3M3 100h5M5 130h3M3 160h5"/></g>
+      <text x="0" y="43" text-anchor="end">100</text><text x="0" y="103" text-anchor="end">50</text><text x="0" y="163" text-anchor="end">0%</text>
+      <path class="wp-ptr" data-h="${full.toFixed(0)}" d="M9 40l8-5v10z" fill="${mark}"/>
     </svg>`;
   }
 
@@ -90,24 +114,59 @@ const WaterPanel = (() => {
       if (!q.s) return `<g class="wp-md ${q.nr ? 'nr' : 'none'} ${dim}" transform="${tf}"><title>${esc(q.name)}: ${q.nr ? 'no report for this day' : 'no water service reporting'}</title><circle r="${q.nr ? 5 : 2.2}"/>${hi === q.a ? `<text class="nm" y="15" text-anchor="middle">${esc(shortName(q.name))}</text>` : ''}</g>`;
       const i = q.s.i, d = q.s.days, full = pct(i.storage_m3, i.storage_capacity_m3), focus = o.focus === i.island;
       const sev = metric === 'days' ? (d == null ? 'ok' : d < 3 ? 'crit' : d < 5 ? 'warn' : 'ok') : metric === 'level' ? 'lvl' : (q.s.sev || 'ok');
-      const inner = metric === 'days' ? (d != null ? (d >= 10 ? Math.round(d) : d.toFixed(1)) : '') : metric === 'level' ? full.toFixed(0) : '';
+      const inner = metric === 'days' ? (d != null ? (d === Infinity ? '∞' : d > 60 ? '60+' : d >= 10 ? Math.round(d) : d.toFixed(1)) : '') : metric === 'level' ? full.toFixed(0) : '';
       const label = focus || hi === q.a || (!hi && q.s.sev);
       return `<g class="wp-md ${sev} ${dim} ${focus ? 'focus' : ''}" data-go="${esc(i.island)}" transform="${tf}" style="--i:${n}" tabindex="0" role="button" aria-label="${esc(q.name)}">
         ${sev === 'crit' || focus ? `<circle class="pulse" r="9"/>` : ''}
         <circle class="trk" r="8.6"/><circle class="arc" r="8.6" pathLength="100" stroke-dasharray="${full.toFixed(0)} 100" transform="rotate(-90)"/>
         <circle class="dot" r="5.7"/>${inner !== '' ? `<text class="in" y="2.2" text-anchor="middle">${inner}</text>` : ''}
-        ${label ? `<text class="nm" y="21" text-anchor="middle">${esc(shortName(q.name))}${d != null && (q.s.sev || hi) ? ` · ${d.toFixed(1)} d` : ''}</text>${focus && q.s.label ? `<text class="why" y="31" text-anchor="middle">${esc(q.s.label)}</text>` : ''}` : ''}</g>`;
+        ${label ? `<text class="nm" y="21" text-anchor="middle">${esc(shortName(q.name))}${d != null && d <= 60 && (q.s.sev || hi) ? ` · ${d.toFixed(1)} d` : ''}</text>${focus && q.s.label ? `<text class="why" y="31" text-anchor="middle">${esc(q.s.label)}</text>` : ''}` : ''}</g>`;
     }).join('');
     return `<svg class="wp-map ${fresh ? 'pop' : ''}" viewBox="${vb.join(' ')}" data-vb="${vb.join(' ')}" role="img" aria-label="Map of the seven atolls; each marker is an island: the ring shows how full its storage is and the colour its status">${grat}${rims}${labels}${dots}</svg>`;
   }
   const LEGEND = `<div class="wp-mlegend"><span style="--c:var(--green)">Normal</span><span style="--c:var(--amber)">Warning</span><span style="--c:var(--red)">Critical</span><span class="ring">No report</span><span class="tiny">No water service</span><span class="arcl">Ring = how full the storage is</span></div>`;
   const tipHtml = s => { const i = s.i, full = pct(i.storage_m3, i.storage_capacity_m3);
     return `<strong>${esc(i.island)}</strong><em class="${s.sev || 'ok'}">${s.sev === 'crit' ? 'Critical' : s.sev === 'warn' ? 'Warning' : 'Normal'}${s.label ? ' · ' + esc(s.label) : ''}</em>
-      <dl><dt>Days of water left</dt><dd>${s.days != null ? s.days.toFixed(1) : '–'}</dd><dt>Storage</dt><dd>${full.toFixed(0)}% · ${n0(i.storage_m3)} m³</dd><dt>Produced / used</dt><dd>${n0(i.production_m3)} / ${n0(i.distribution_m3)} m³</dd></dl><small>Click for details</small>`; };
+      <dl><dt>Days of water left</dt><dd>${dtxt(s.days)}</dd><dt>Storage</dt><dd>${full.toFixed(0)}% · ${n0(i.storage_m3)} m³</dd><dt>Produced / used</dt><dd>${n0(i.production_m3)} / ${n0(i.distribution_m3)} m³</dd></dl><small>Click for details</small>`; };
+
+  // the STELCO mark as in the Fleet Manager: three phase waves, yellow, red, blue
+  const LOGO = (() => { const sine = ph => { let d = ''; for (let n = 0; n <= 64; n++) { const t = n / 64; d += (n ? 'L' : 'M') + (t * 64).toFixed(1) + ' ' + (32 - Math.sin(t * Math.PI * 2 * 1.2 + ph) * 16).toFixed(1); } return d; };
+    return `<svg class="wp-logo" viewBox="0 0 64 64" aria-hidden="true"><path d="${sine(0)}" stroke="#f5b52e"/><path d="${sine(Math.PI * 2 / 3)}" stroke="#ff3a3f"/><path d="${sine(Math.PI * 4 / 3)}" stroke="#4f8cff"/></svg>`; })();
+  // Days of water left: storage ÷ (average use − average production) over the last 7 reports, the same sum as the
+  // Fleet Manager's low-storage alert. Taken from the feed's "supply" when it is there, else worked out from the days
+  // in the feed. Infinity = producing as much as is used or more, so the storage is holding ("Steady").
+  let SUP = new Map();
+  function supplyOf(feed, i) {
+    const s = i.supply;
+    if (s && (s.days_left != null || s.holding)) return { days: s.holding ? Infinity : s.days_left, use: s.avg_use_m3, make: s.avg_production_m3 };
+    const hist = (feed.days || []).filter(d => d.date <= i.date).slice(-7).map(d => d.islands.find(x => x.island === i.island)).filter(Boolean);
+    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    const use = avg(hist.map(h => h.distribution_m3).filter(v => v > 0));
+    const make = i.production_m3 > 0 ? avg(hist.map(h => h.production_m3).filter(v => v != null)) : 0;
+    let days = null;
+    if (use && i.storage_m3 != null) days = make > 0 ? (use > make ? i.storage_m3 / (use - make) : Infinity) : i.storage_m3 / use;
+    return { days, use, make };
+  }
+  const daysOf = i => { const s = SUP.get(i.island); return s ? s.days : null; };
+  const dtxt = d => d == null ? '–' : d === Infinity ? 'Steady' : d > 60 ? '60+' : d.toFixed(1);
+  const dunit = d => d === Infinity ? 'storage holding' : 'days of water left';
+  let PREV = new Map();                                  // island -> the day before, set by render() when the feed holds more than one day
+  const delta = i => { const p = PREV.get(i.island); if (!p || p.storage_m3 == null || i.storage_m3 == null) return ''; const d = Math.round(i.storage_m3 - p.storage_m3);
+    return `<span class="wp-delta ${d < 0 ? 'dn' : d > 0 ? 'up' : ''}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${n0(Math.abs(d))} m³ since yesterday</span>`; };
+  // a normal island as one compact row; islands with something to follow up keep the full card
+  function mini(i, k) {
+    const used = i.distribution_m3, days = daysOf(i), full = pct(i.storage_m3, i.storage_capacity_m3);
+    return `<button class="wp-mini" data-go="${esc(i.island)}" style="--i:${k}" aria-label="${esc(i.island)}: open details">
+      <span class="wp-mbar" title="${full.toFixed(0)}% full"><i data-w="${full.toFixed(0)}"></i></span>
+      <span class="wp-mname"><strong>${esc(shortName(i.island))}</strong><small>${full.toFixed(0)}% full${delta(i) ? ' · ' + delta(i).replace(/<[^>]+>/g, '').replace(' since yesterday', '') : ''}</small></span>
+      <span class="wp-mdays"><b>${dtxt(days)}</b><small>${days === Infinity ? '' : 'days'}</small></span>
+      <span class="wp-mio"><small>Produced</small>${n0(i.production_m3)}<small>Used</small>${n0(used)}</span>
+    </button>`;
+  }
 
   function card(i, k) {
     const made = i.production_m3, used = i.distribution_m3;
-    const days = (i.storage_m3 != null && used) ? i.storage_m3 / used : null;
+    const days = daysOf(i);
     const full = pct(i.storage_m3, i.storage_capacity_m3);
     const lvl = days == null ? '' : days < 3 ? 'low' : days < 5 ? 'mid' : '';
     const sev = i.flags.some(f => f.severity === 'critical') || lvl === 'low' ? 'crit' : i.flags.length ? 'warn' : '';
@@ -116,13 +175,10 @@ const WaterPanel = (() => {
     return `<article class="wp-card ${sev}" data-island="${esc(i.island)}" style="--i:${k}" tabindex="0" role="button" aria-label="${esc(i.island)}: open details">
       <div class="wp-card-h"><div class="wp-name"><strong>${esc(shortName(i.island))}</strong></div><span class="wp-status ${sev}">${sev === 'crit' ? 'Critical' : sev === 'warn' ? 'Warning' : 'Normal'}</span></div>
       <div class="wp-main">
-        <div class="wp-tankbox">${tank(full, lvl === 'low', made > 0)}<div class="wp-tankcap"><b>${full.toFixed(0)}% full</b></div></div>
+        <div class="wp-tankbox">${tank(full, lvl === 'low', made > 0)}<div class="wp-tankcap"><b>${full.toFixed(0)}% full</b>${n0(i.storage_m3)} of ${n0(i.storage_capacity_m3)} m³${delta(i)}</div></div>
         <div class="wp-data">
-          <div class="wp-days"><b class="${lvl}" ${days != null ? `data-count="${days.toFixed(1)}" data-dec="1"` : ''}>${days != null ? days.toFixed(1) : '–'}</b><span>days of water left</span></div>
-          <div class="wp-stats">
-            <div class="wp-stat"><span>Produced</span><b>${n0(made)} <i>m³</i></b></div>
-            <div class="wp-stat ${made != null && used != null && used > made ? 'neg' : ''}"><span>Used</span><b>${n0(used)} <i>m³</i></b></div>
-          </div>
+          <div class="wp-days"><b class="${lvl}" ${days != null && days <= 60 ? `data-count="${days.toFixed(1)}" data-dec="1"` : ''}>${dtxt(days)}</b><span>${dunit(days)}</span></div>
+          <div class="wp-pu"><span>Produced <b>${n0(made)}</b> m³</span><span class="${made != null && used != null && used > made ? 'neg' : ''}">Used <b>${n0(used)}</b> m³</span></div>
           ${all ? `<div class="wp-run ${run < all ? 'down' : ''}"><i class="wp-dot ${run < all ? 'down' : 'ok'}"></i>${run} of ${all} plants running</div>` : ''}
           <div class="wp-more">View details ›</div>
         </div>
@@ -159,7 +215,7 @@ const WaterPanel = (() => {
   function openDetail(el, feed, island) {
     close(el);
     const days = feed.days || [], day = days[days.length - 1], i = day.islands.find(x => x.island === island); if (!i) return;
-    const made = i.production_m3, used = i.distribution_m3, left = (i.storage_m3 != null && used) ? i.storage_m3 / used : null;
+    const made = i.production_m3, used = i.distribution_m3, sup = supplyOf(feed, i), left = sup.days;
     const full = pct(i.storage_m3, i.storage_capacity_m3), net = (made != null && used != null) ? made - used : null;
     const cap = i.plants.reduce((s, p) => s + (p.capacity_tpd || 0), 0);
     const hist = days.map(d => d.islands.find(x => x.island === island) || null), has = hist.filter(Boolean).length > 1;
@@ -173,7 +229,7 @@ const WaterPanel = (() => {
         <section class="wp-sec" style="--i:0"><h3>Storage</h3>
           <div class="wp-dtop">${tank(full, left != null && left < 3, made > 0)}
             <div class="wp-dfig">
-              ${fig('Days of water left', left != null ? left.toFixed(1) : '–', 'days', left != null && left < 3 ? 'low' : '')}
+              ${fig('Days of water left', dtxt(left), left === Infinity ? '' : 'days', left != null && left < 3 ? 'low' : '')}
               ${fig('Tank level', full.toFixed(0), '%')}
               ${fig('In storage', n0(i.storage_m3), 'm³')}
               ${fig('Tank size', n0(i.storage_capacity_m3), 'm³')}
@@ -205,15 +261,18 @@ const WaterPanel = (() => {
   }
 
   function render(el, feed, opts = {}) {
+    // one plant down is a warning; it is critical only when every plant on the island is down (owner, 3 Dec 2026)
+    if (!feed._wpSev) { feed._wpSev = true; for (const d of feed.days || []) for (const i of d.islands) for (const f of i.flags) if (f.flag === 'plant_down')
+      f.severity = i.plants.length && i.plants.every(p => p.operable === false) ? 'critical' : 'warn'; }
     const day = (feed.days && feed.days[feed.days.length - 1]) || { date: '', islands: [], not_reported: [] };
-    const state = el._wp || (el._wp = { atoll: 'all', alerts: false, q: '', seen: null, view: 'cards', tv: false, tvI: 0, metric: 'status', tour: false, tourI: 0 });
+    const state = el._wp || (el._wp = { atoll: 'all', alerts: false, q: '', seen: null, view: 'cards', tv: false, tvI: 0, metric: 'status', tour: false, tourI: 0, attOpen: false });
     const fresh = state.seen !== day.date; state.seen = day.date;          // animate in on a new day, not on every filter click
     const list = day.islands.filter(i => (state.atoll === 'all' || atollOf(i.island) === state.atoll) && (!state.alerts || i.flags.length) && (!state.q || i.island.toLowerCase().includes(state.q)));
     const sum = k => day.islands.reduce((s, i) => s + (i[k] || 0), 0);
     const alerts = day.islands.filter(i => i.flags.length).length;
     const expected = opts.reportingIslands || (day.islands.length + day.not_reported.length);
     const atolls = ORDER.filter(a => day.islands.some(i => atollOf(i.island) === a));
-    const daysOf = i => (i.storage_m3 != null && i.distribution_m3) ? i.storage_m3 / i.distribution_m3 : null;
+    SUP = new Map(day.islands.map(i => [i.island, supplyOf(feed, i)]));
     const attn = day.islands.map(i => {
       const d = daysOf(i), crit = i.flags.some(f => f.severity === 'critical') || (d != null && d < 3);
       if (!i.flags.length && !(d != null && d < 3)) return null;
@@ -223,15 +282,26 @@ const WaterPanel = (() => {
     let k = 0;
     const st = new Map(day.islands.map(i => { const a = attn.find(x => x.i === i); return [keyOf(i.island), { i, sev: a ? a.sev : '', days: daysOf(i), label: a ? a.label : '' }]; }));
     const tvAtoll = atolls.length ? atolls[state.tvI % atolls.length] : null;
-    const grid = (a, isl) => `<div class="wp-atoll"><h3>${a} · ${ATOLLS[a]}</h3><small>${isl.length} island${isl.length > 1 ? 's' : ''}</small></div><div class="wp-grid">${isl.map(i => card(i, k++)).join('')}</div>`;
-    const worstFirst = (x, y) => (y.flags.length - x.flags.length) || ((daysOf(x) ?? 99) - (daysOf(y) ?? 99));
+    const prevDay = feed.days && feed.days.length > 1 ? feed.days[feed.days.length - 2] : null;
+    PREV = new Map(prevDay ? prevDay.islands.map(i => [i.island, i]) : []);
+    const sevOf = i => (st.get(keyOf(i.island)) || {}).sev;
+    const grid = (a, isl) => {
+      const all = day.islands.filter(i => atollOf(i.island) === a), stored = all.reduce((t, i) => t + (i.storage_m3 || 0), 0);
+      const lowI = all.filter(i => Number.isFinite(daysOf(i))).sort((x, y) => daysOf(x) - daysOf(y))[0];
+      const full = opts.fullCards ? isl : isl.filter(sevOf), small = opts.fullCards ? [] : isl.filter(i => !sevOf(i));
+      return `<div class="wp-atoll"><h3>${a} · ${ATOLLS[a]}</h3><small>${all.length} island${all.length > 1 ? 's' : ''} · ${n0(stored)} m³ stored${lowI ? ` · lowest supply ${esc(shortName(lowI.island))}, ${daysOf(lowI).toFixed(1)} days` : ''}</small></div>
+        ${full.length ? `<div class="wp-grid">${full.map(i => card(i, k++)).join('')}</div>` : ''}${small.length ? `<div class="wp-minis">${small.map(i => mini(i, k++)).join('')}</div>` : ''}`;
+    };
+    const lowest = day.islands.filter(i => Number.isFinite(daysOf(i))).sort((x, y) => daysOf(x) - daysOf(y))[0];
+    const summary = day.islands.length ? `<b>${day.islands.length - attn.length} of ${day.islands.length}</b> reporting islands are normal.${lowest ? ` Lowest supply: <b>${esc(shortName(lowest.island))}</b>, ${daysOf(lowest).toFixed(1)} days.` : ''}${day.not_reported.length ? ` ${day.not_reported.length} ${day.not_reported.length > 1 ? 'have' : 'has'} not reported.` : ''}` : 'No reports for this day.';
+    const worstFirst = (x, y) => opts.issuesFirst ? ((y.flags.length - x.flags.length) || ((daysOf(x) ?? 99) - (daysOf(y) ?? 99))) : shortName(x.island).localeCompare(shortName(y.island));   // A-Z unless options.issuesFirst
 
     el.classList.toggle('wp-anim', fresh);
     el.classList.toggle('wp-tv', state.tv);
     el.innerHTML = DEFS + `
       <header class="wp-hero">
         <div class="wp-hero-top">
-          <div><div class="wp-eyebrow">Water · island daily reports</div><h1 class="wp-title">${day.date ? esc(fmtDay(day.date)) : 'No data'}</h1></div>
+          <div class="wp-headl">${LOGO}<div><div class="wp-eyebrow">South Central Regional STELCO · Water and Sewerage Unit</div><h1 class="wp-title">Island water · ${day.date ? esc(fmtDay(day.date)) : 'no data'}</h1><p class="wp-sum">${summary}</p></div></div>
           <div class="wp-day">
             <button class="wp-btn" data-k="-1" aria-label="Previous day">‹</button>
             <input type="date" value="${esc(day.date)}" aria-label="Day">
@@ -243,14 +313,9 @@ const WaterPanel = (() => {
           <div class="wp-kpi"><span>Islands reported</span><b><i data-count="${day.islands.length}" style="font-style:normal">0</i> <small>of ${expected}</small></b></div>
           <div class="wp-kpi"><span>Water produced</span><b><i data-count="${sum('production_m3')}" style="font-style:normal">0</i> <small>m³</small></b></div>
           <div class="wp-kpi"><span>Water used</span><b><i data-count="${sum('distribution_m3')}" style="font-style:normal">0</i> <small>m³</small></b></div>
-          <div class="wp-kpi ${attn.length ? 'alert' : ''}"><span>Need attention</span><b><i data-count="${attn.length}" style="font-style:normal">0</i></b></div>
+          <div class="wp-kpi"><span>Water in storage</span><b><i data-count="${sum('storage_m3')}" style="font-style:normal">0</i> <small>m³</small></b></div>
         </section>
       </header>
-      <section class="wp-att">
-        <div class="wp-att-h"><h2>${attn.length ? attn.length + ' island' + (attn.length > 1 ? 's need' : ' needs') + ' attention' : 'All reporting islands are normal'}</h2>
-          <div class="wp-tally"><span style="--c:var(--red)"><b>${attn.filter(x => x.sev === 'crit').length}</b> critical</span><span style="--c:var(--amber)"><b>${attn.filter(x => x.sev === 'warn').length}</b> warning</span><span style="--c:var(--green)"><b>${day.islands.length - attn.length}</b> normal</span><span style="--c:var(--muted)"><b>${day.not_reported.length}</b> no report</span></div></div>
-        ${attn.length ? attn.map((x, n) => `<button class="wp-arow ${x.sev}" style="--i:${n}" data-go="${esc(x.i.island)}"><i></i><strong>${esc(x.i.island)}</strong><span class="why"><b>${esc(x.label)}</b></span><span class="d ${x.days != null && x.days < 3 ? 'low' : ''}">${x.days != null ? x.days.toFixed(1) + ' <small>days left</small>' : ''}</span></button>`).join('') : `<div class="wp-allok">No leaks, low storage or plants down in today's reports.</div>`}
-      </section>
       <div class="wp-bar">
         <span class="wp-seg"><button data-view="cards" aria-pressed="${state.view === 'cards'}">Cards</button><button data-view="map" aria-pressed="${state.view === 'map'}">Map</button></span>
         <button class="wp-chip" data-atoll="all" aria-pressed="${state.atoll === 'all'}">All atolls</button>
@@ -275,12 +340,17 @@ const WaterPanel = (() => {
               return `<button class="wp-arow2 ${bad ? 'bad' : ''}" data-atoll="${a}"><strong>${a} · ${ATOLLS[a]}</strong><span>${n} reporting</span><b>${bad ? bad + ' need attention' : 'All normal'}</b></button>`; }).join('')}
               <p>Select an atoll to zoom in, or a marker for the island's details.</p>`
             : `<h3>${state.atoll} · ${ATOLLS[state.atoll]}</h3>${day.islands.filter(i => atollOf(i.island) === state.atoll).sort(worstFirst).map(i => { const z = st.get(keyOf(i.island));
-              return `<button class="wp-arow2 ${z.sev ? 'bad' : ''}" data-go="${esc(i.island)}"><strong>${esc(shortName(i.island))}</strong><span>${z.label || 'Normal'} · ${pct(i.storage_m3, i.storage_capacity_m3).toFixed(0)}% full</span><b class="${z.sev === 'warn' ? 'w' : ''}">${z.days != null ? z.days.toFixed(1) + ' days' : '–'}</b></button>`; }).join('')}
+              return `<button class="wp-arow2 ${z.sev ? 'bad' : ''}" data-go="${esc(i.island)}"><strong>${esc(shortName(i.island))}</strong><span>${z.label || 'Normal'} · ${pct(i.storage_m3, i.storage_capacity_m3).toFixed(0)}% full</span><b class="${z.sev === 'warn' ? 'w' : ''}">${z.days != null ? dtxt(z.days) + (z.days === Infinity ? '' : ' days') : '–'}</b></button>`; }).join('')}
               <p>Select an island for its details.</p>`}</aside>
         </div>`
       : list.length ? ORDER.filter(a => list.some(i => atollOf(i.island) === a)).map(a => grid(a, list.filter(i => atollOf(i.island) === a).sort(worstFirst))).join('') : `<div class="wp-empty">No islands match.</div>`}
+      <details class="wp-att" ${state.attOpen ? 'open' : ''}>
+        <summary class="wp-att-h"><h2>${attn.length ? 'Follow-ups · ' + attn.length + ' island' + (attn.length > 1 ? 's' : '') : 'All reporting islands are normal'}</h2><span class="wp-att-more">${state.attOpen ? 'Hide' : 'Show'}</span>
+          <div class="wp-tally"><span style="--c:var(--red)"><b>${attn.filter(x => x.sev === 'crit').length}</b> critical</span><span style="--c:var(--amber)"><b>${attn.filter(x => x.sev === 'warn').length}</b> warning</span><span style="--c:var(--green)"><b>${day.islands.length - attn.length}</b> normal</span><span style="--c:var(--muted)"><b>${day.not_reported.length}</b> no report</span></div></summary>
+        ${attn.length ? attn.map((x, n) => `<button class="wp-arow ${x.sev}" style="--i:${n}" data-go="${esc(x.i.island)}"><i></i><strong>${esc(x.i.island)}</strong><span class="why"><b>${esc(x.label)}</b></span><span class="d ${x.days != null && x.days < 3 ? 'low' : ''}">${x.days != null ? dtxt(x.days) + (x.days === Infinity ? '' : ' <small>days left</small>') : ''}</span></button>`).join('') : `<div class="wp-allok">No leaks, low storage or plants down in today's reports.</div>`}
+      </details>
       ${day.not_reported.length ? `<section class="wp-missing"><h3>No report for this day (${day.not_reported.length})</h3><p>${day.not_reported.map(esc).join(' · ')}</p></section>` : ''}
-      <p class="wp-foot">From the islands' daily production reports in the STELCO South Central Fleet Manager. Days of water left = storage ÷ that day's use. Red means under 3 days. Select an island for its plants, alerts and trend. Map: islands at their true latitude and longitude, drawn to scale; atoll rims from Natural Earth reef data, as on the SCRD Operations Board.</p>`;
+      <p class="wp-foot">From the islands' daily production reports in the STELCO South Central Fleet Manager. Days of water left = storage ÷ (average use − average production) over the last 7 reports; “Steady” means the plants make as much as is used. Red means under 3 days. Select an island for its plants, alerts and trend. Map: islands at their true latitude and longitude, drawn to scale; atoll rims from Natural Earth reef data, as on the SCRD Operations Board.</p>`;
 
     // fill the tanks and bars (from empty on a new day, straight to the value on a filter change)
     const fill = () => el.querySelectorAll('[data-h],[data-w]').forEach(x => x.dataset.h != null ? x.style.setProperty('--lv', Number(x.dataset.h) / 100) : x.style.setProperty('--w', x.dataset.w + '%'));
@@ -290,6 +360,7 @@ const WaterPanel = (() => {
     el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => openDetail(el, feed, b.dataset.go));
     el.querySelectorAll('.wp-card').forEach(c => { c.onclick = () => openDetail(el, feed, c.dataset.island); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(el, feed, c.dataset.island); } }; });
     const again = () => render(el, feed, opts);
+    const dt = el.querySelector('details.wp-att'); if (dt) dt.ontoggle = () => { state.attOpen = dt.open; const m = dt.querySelector('.wp-att-more'); if (m) m.textContent = dt.open ? 'Hide' : 'Show'; };
     el.querySelectorAll('.wp-md[data-go]').forEach(g => g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(el, feed, g.dataset.go); } });
     el.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { state.view = b.dataset.view; if (state.view !== 'map') stopTour(); again(); });
     el.querySelectorAll('.wp-alab').forEach(g => g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });

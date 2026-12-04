@@ -254,10 +254,24 @@ const W_FLAG = { use_high: 'Possible leak', storage_low: 'Low storage', storage_
 // match the feed's spellings to the board's (e.g. "F. Bilehdhoo" = "F. Bileddhoo"); the atoll prefix keeps the two Omadhoos apart
 const wKey = (s) => { const m = String(s).match(/^\s*([A-Za-z]+)\.\s*(.*)$/); const a = m ? m[1].toLowerCase() : '', n = (m ? m[2] : String(s)).toLowerCase().replace(/[^a-z]/g, '')
   .replace(/hdh/g, 'dh').replace(/ddh/g, 'dh').replace(/ffu/g, 'fu').replace(/aa/g, 'a').replace(/ee/g, 'e').replace(/oo/g, 'o').replace(/ii/g, 'i').replace(/dhr/g, 'dhar').replace(/rinbi/g, 'rinbu'); return a + '|' + n; };
-const wDays = (i) => (i && i.storage_m3 != null && Number(i.distribution_m3) > 0 ? Number(i.storage_m3) / Number(i.distribution_m3) : null);
+// days of water left, as the Fleet Manager works it out: storage ÷ (average use − average production) over the last 7 reports.
+// Taken from the feed's "supply" when it is there; Infinity = the plants make as much as is used ("Steady").
+const wDays = (i, hist) => {
+  if (!i) return null;
+  const s = i.supply;
+  if (s && (s.days_left != null || s.holding)) return s.holding ? Infinity : Number(s.days_left);
+  const h = (hist || []).filter(Boolean).slice(-7), avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const use = avg(h.map((x) => Number(x.distribution_m3)).filter((v) => v > 0));
+  const make = Number(i.production_m3) > 0 ? avg(h.map((x) => x.production_m3).filter((v) => v != null).map(Number)) : 0;
+  if (!use || i.storage_m3 == null) return null;
+  return make > 0 ? (use > make ? Number(i.storage_m3) / (use - make) : Infinity) : Number(i.storage_m3) / use;
+};
+const wDtxt = (d, unit) => (d == null ? '–' : d === Infinity ? 'Steady' : d > 60 ? '60+' + (unit ? ' days' : '') : d.toFixed(1) + (unit ? ' days' : ''));
+// one plant down is a warning; critical only when every plant on the island is down (Fleet Manager, 4 Dec 2026)
+const wFlags = (i) => ((i && i.flags) || []).map((f) => (f.flag === 'plant_down' ? Object.assign({}, f, { severity: (i.plants || []).length && i.plants.every((p) => p.operable === false) ? 'critical' : 'warn' }) : f));
 const wFull = (i) => (i && i.storage_m3 != null && Number(i.storage_capacity_m3) > 0 ? Math.max(0, Math.min(100, 100 * Number(i.storage_m3) / Number(i.storage_capacity_m3))) : null);
 const wSev = (i) => {
-  const d = wDays(i), flags = (i && i.flags) || [];
+  const d = i ? i._days : null, flags = wFlags(i);
   const crit = flags.some((f) => f.severity === 'critical') || (d != null && d < 3);
   if (!flags.length && !(d != null && d < 3)) return { sev: 'ok', label: '', text: '' };
   const f = flags.find((x) => x.severity === 'critical') || flags[0];
@@ -273,11 +287,15 @@ dash.calc('water_islands', {
     if (!day) return [];
     const byKey = new Map(isl.map((r) => [wKey(r.island), r.island]));
     const rep = new Map(), nr = new Set();
-    for (const i of day.islands || []) { const b = byKey.get(wKey(i.island)); if (b) rep.set(b, i); }
+    for (const i of day.islands || []) {
+      const b = byKey.get(wKey(i.island)); if (!b) continue;
+      const k = wKey(i.island), hist = days.map((d) => (d.islands || []).find((x) => wKey(x.island) === k) || null);
+      rep.set(b, Object.assign({}, i, { flags: wFlags(i), _days: wDays(i, hist) }));
+    }
     for (const n of day.not_reported || []) { const b = byKey.get(wKey(n)); if (b) nr.add(b); }
     return isl.map((r) => {
       const i = rep.get(r.island) || null, s = i ? wSev(i) : { sev: '', label: '', text: '' };
-      return { island: r.island, atoll: r.atoll, date: day.date, has: !!i, nr: !i && nr.has(r.island), i, days: wDays(i), full: wFull(i), sev: s.sev, label: s.label, text: s.text,
+      return { island: r.island, atoll: r.atoll, date: day.date, has: !!i, nr: !i && nr.has(r.island), i, days: i ? i._days : null, full: wFull(i), sev: s.sev, label: s.label, text: s.text,
         feed_name: i ? i.island : '' };
     });
   },
@@ -421,7 +439,7 @@ dash.calc('task_status', {
     const plants = i.plants || [], run = plants.filter((p) => p.operable !== false).length;
     const sub = [w.label || null, (w.full != null ? Math.round(w.full) + '% full' : null), n0(i.production_m3) + ' made / ' + n0(i.distribution_m3) + ' used m³', plants.length ? run + ' of ' + plants.length + ' plants' : null].filter(Boolean).join(' · ');
     const d = naRow(W_CLS[w.sev] || 'wok', w.sev === 'crit' ? 'Critical' : w.sev === 'warn' ? 'Warning' : 'Normal', short(w.island), sub,
-      w.days != null ? w.days.toFixed(1) + ' d' : '', () => go({ kind: 'water', island: w.island }));
+      w.days == null ? '' : w.days === Infinity ? 'Steady' : wDtxt(w.days) + ' d', () => go({ kind: 'water', island: w.island }));
     if (w.text) d.setAttribute('data-tip', w.island + '\n' + w.text);
     return d;
   };
@@ -850,7 +868,7 @@ dash.calc('task_status', {
           const made = Number(i.production_m3), used = Number(i.distribution_m3), net = (i.production_m3 != null && i.distribution_m3 != null) ? made - used : null;
           const cap = (i.plants || []).reduce((t, p) => t + (Number(p.capacity_tpd) || 0), 0);
           const tiles = el('div', 'tiles');
-          tiles.append(tile(w.days != null ? w.days.toFixed(1) : '–', 'Days of water left', w.days != null && w.days < 3 ? 'bad' : w.days != null && w.days < 5 ? 'hold' : 'good'),
+          tiles.append(tile(wDtxt(w.days), w.days === Infinity ? 'Storage holding' : 'Days of water left', w.days != null && w.days < 3 ? 'bad' : w.days != null && w.days < 5 ? 'hold' : 'good'),
             tile(w.full != null ? Math.round(w.full) + '%' : '–', 'Tank level · ' + n0(i.storage_m3) + ' of ' + n0(i.storage_capacity_m3) + ' m³'),
             tile(n0(i.production_m3), 'Produced m³', 'prog'), tile(n0(i.distribution_m3), 'Used m³'),
             tile(net == null ? '–' : (net < 0 ? '−' : '+') + n0(Math.abs(net)), 'Balance m³', net != null && net < 0 ? 'hold' : 'good'),
@@ -860,7 +878,7 @@ dash.calc('task_status', {
           const grid = el('div', 'wdgrid');
           const tk = el('div', 'wtank'); const t = el('div', 'tk' + (w.days != null && w.days < 3 ? ' low' : '')); const lv = el('i'); t.append(lv, el('b', '', w.full != null ? Math.round(w.full) + '%' : '–'));
           requestAnimationFrame(() => requestAnimationFrame(() => lv.style.setProperty('--lv', (w.full || 0) + '%')));
-          const tx = el('div'); tx.append(el('div', '', n0(i.storage_m3) + ' m³ in storage'), el('div', 'quiet', 'Tank size ' + n0(i.storage_capacity_m3) + ' m³'), el('div', 'quiet', 'At ' + n0(i.distribution_m3) + ' m³ a day, that lasts ' + (w.days != null ? w.days.toFixed(1) + ' days' : '–')));
+          const tx = el('div'); tx.append(...[el('div', '', n0(i.storage_m3) + ' m³ in storage'), el('div', 'quiet', 'Tank size ' + n0(i.storage_capacity_m3) + ' m³'), el('div', 'quiet', i.supply && i.supply.avg_use_m3 != null ? 'Using ~' + n0(i.supply.avg_use_m3) + ' and making ~' + n0(i.supply.avg_production_m3) + ' m³ a day (' + (i.supply.days_averaged || 7) + '-day average): ' + (w.days === Infinity ? 'storage is holding' : 'lasts ' + wDtxt(w.days, true)) : 'Lasts ' + wDtxt(w.days, true)), i.storage_capacity_from === 'register' ? el('div', 'quiet', 'Tank size from the asset register') : null].filter(Boolean));
           tk.append(t, tx);
           grid.appendChild(wSec('Storage', tk));
           if ((i.flags || []).length) grid.appendChild(wSec('Alerts', ...(i.flags || []).map((f) => { const d = el('div', 'wflag' + (f.severity === 'critical' ? ' critical' : '')); d.append(el('b', '', (W_FLAG[f.flag] || f.flag) + ': '), document.createTextNode(f.text || '')); return d; })));
@@ -925,7 +943,7 @@ dash.calc('task_status', {
             }
           }
           parts.push(grid);
-          parts.push(el('p', 'quiet', 'From the islands\' daily production reports in the STELCO South Central Fleet Manager, fetched each day at 11:00. Days of water left = storage ÷ that day\'s use; red is under 3 days. The ring around each island on the map shows how full its storage is.'));
+          parts.push(el('p', 'quiet', 'From the islands\' daily production reports in the STELCO South Central Fleet Manager, fetched each day at 11:00. Days of water left = storage ÷ (average use − average production) over the last 7 reports; “Steady” (∞ on the map) means the plants make as much as is used; red is under 3 days. The ring around each island on the map shows how full its storage is.'));
         }
       }
     } else if (view.kind === 'gensets') {
@@ -1392,14 +1410,14 @@ dash.calc('task_status', {
             .attr('d', d3.arc().innerRadius(R - fs * 0.1).outerRadius(R + fs * 0.1).startAngle(0).endAngle(2 * Math.PI * Math.min(1, w.full / 100)).cornerRadius(fs * 0.1)());
           g.append('circle').attr('cx', x).attr('cy', y).attr('r', rTask * 0.72).attr('fill', c).attr('stroke', '#0F141B').attr('stroke-width', 2);
           if (w.sev === 'crit') g.append('circle').attr('class', 'ring').attr('cx', x).attr('cy', y).attr('r', R + fs * 0.3).attr('fill', 'none').attr('stroke', css('--red')).attr('stroke-width', 1.5);
-          if (w.days != null) g.append('text').attr('class', 'badge').attr('x', x).attr('y', y).attr('dy', '0.35em').attr('text-anchor', 'middle').attr('font-size', fs * 0.62).text(w.days >= 10 ? Math.round(w.days) : w.days.toFixed(1));
+          if (w.days != null) g.append('text').attr('class', 'badge').attr('x', x).attr('y', y).attr('dy', '0.35em').attr('text-anchor', 'middle').attr('font-size', fs * (w.days === Infinity ? 0.8 : 0.62)).text(w.days === Infinity ? '∞' : w.days > 60 ? '60+' : w.days >= 10 ? Math.round(w.days) : w.days.toFixed(1));
         }
         if (selIsland === r.island) g.append('circle').attr('cx', x).attr('cy', y).attr('r', fs * 1.15).attr('fill', 'none').attr('stroke', '#fff').attr('stroke-width', 2);
         const i = w.i;
         g.append('circle').attr('class', 'hit').attr('cx', x).attr('cy', y).attr('r', fs * 1.05).attr('fill', 'transparent')
           .attr('data-tip', w.nr ? r.island + '\nNo water report for ' + fmtWDay(w.date) + '\nTap to open'
             : r.island + ' · ' + (w.sev === 'crit' ? 'Critical' : w.sev === 'warn' ? 'Warning' : 'Normal') + (w.label ? ' · ' + w.label : '')
-              + '\nDays of water left: ' + (w.days != null ? w.days.toFixed(1) : '–') + '\nStorage: ' + (w.full != null ? Math.round(w.full) + '% · ' : '') + n0(i.storage_m3) + ' m³'
+              + '\nDays of water left: ' + wDtxt(w.days) + '\nStorage: ' + (w.full != null ? Math.round(w.full) + '% · ' : '') + n0(i.storage_m3) + ' m³'
               + '\nProduced / used: ' + n0(i.production_m3) + ' / ' + n0(i.distribution_m3) + ' m³\nTap for details')
           .on('click', (ev) => { ev.stopPropagation(); go({ kind: 'water', island: r.island }); });
         continue;
